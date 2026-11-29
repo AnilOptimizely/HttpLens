@@ -147,8 +147,8 @@ internal sealed class DiagnosticInterceptor(ITrafficStore store, IOptionsMonitor
         }
 
         // Mask sensitive headers before storing.
-        record.RequestHeaders = SensitiveHeaderMasker.Mask(record.RequestHeaders, _optionsMonitor.CurrentValue.SensitiveHeaders);
-        record.ResponseHeaders = SensitiveHeaderMasker.Mask(record.ResponseHeaders, _optionsMonitor.CurrentValue.SensitiveHeaders);
+        record.RequestHeaders = SensitiveHeaderMasker.Mask(record.RequestHeaders, _optionsMonitor.CurrentValue.SensitiveHeaders, _optionsMonitor.CurrentValue.FullyRedactSensitiveHeaders);
+        record.ResponseHeaders = SensitiveHeaderMasker.Mask(record.ResponseHeaders, _optionsMonitor.CurrentValue.SensitiveHeaders, _optionsMonitor.CurrentValue.FullyRedactSensitiveHeaders);
 
         _store.Add(record);
     }
@@ -175,8 +175,8 @@ internal sealed class DiagnosticInterceptor(ITrafficStore store, IOptionsMonitor
         record.Exception = exception?.ToString();
 
         // Mask sensitive headers before storing.
-        record.RequestHeaders = SensitiveHeaderMasker.Mask(record.RequestHeaders, _optionsMonitor.CurrentValue.SensitiveHeaders);
-        record.ResponseHeaders = SensitiveHeaderMasker.Mask(record.ResponseHeaders, _optionsMonitor.CurrentValue.SensitiveHeaders);
+        record.RequestHeaders = SensitiveHeaderMasker.Mask(record.RequestHeaders, _optionsMonitor.CurrentValue.SensitiveHeaders, _optionsMonitor.CurrentValue.FullyRedactSensitiveHeaders);
+        record.ResponseHeaders = SensitiveHeaderMasker.Mask(record.ResponseHeaders, _optionsMonitor.CurrentValue.SensitiveHeaders, _optionsMonitor.CurrentValue.FullyRedactSensitiveHeaders);
 
         _store.Add(record);
     }

@@ -11,5 +11,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\HttpLens.Core\HttpLens.Core.csproj" />
+    <ProjectReference Include="..\..\src\HttpLens.Tool\HttpLens.Tool.csproj" />
   </ItemGroup>
 </Project>

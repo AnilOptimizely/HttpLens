@@ -40,7 +40,7 @@ jobs:
       # leaves it alone unless its version was bumped.
       - name: Pack
         run: |
-          for p in src/HttpLens/HttpLens.csproj src/HttpLens.Core/HttpLens.Core.csproj src/HttpLens.Dashboard/HttpLens.Dashboard.csproj src/Lens.Abstractions/Lens.Abstractions.csproj; do
+          for p in src/HttpLens/HttpLens.csproj src/HttpLens.Core/HttpLens.Core.csproj src/HttpLens.Dashboard/HttpLens.Dashboard.csproj src/Lens.Abstractions/Lens.Abstractions.csproj src/HttpLens.Tool/HttpLens.Tool.csproj; do
             dotnet pack "$p" -c Release -o ./artifacts
           done
 

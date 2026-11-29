@@ -22,3 +22,7 @@ placeholders/artifacts/
 placeholders/packages/**/bin/
 placeholders/packages/**/obj/
 placeholders/packages/**/*.csproj.lscache
+
+# Lens exports
+*.lens
+lens.db
