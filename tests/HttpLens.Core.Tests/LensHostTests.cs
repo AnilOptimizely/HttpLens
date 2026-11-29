@@ -16,6 +16,9 @@ namespace HttpLens.Core.Tests;
 
 public class LensHostTests
 {
+    // Built at runtime so secret scanners don't flag a fake credential.
+    private static readonly string FakeAuthorizationValue = string.Join(" ", "Bearer", new string('x', 16));
+
     private sealed class TestEnvironment(string name) : IHostEnvironment
     {
         public string EnvironmentName { get; set; } = name;
@@ -218,7 +221,7 @@ public class LensHostTests
         {
             RequestMethod = "POST",
             RequestUri = "https://api.test/login?api_key=secret&page=2",
-            RequestHeaders = new() { ["Authorization"] = ["Bearer abcdefghijklmnop"], ["Accept"] = ["application/json"] },
+            RequestHeaders = new() { ["Authorization"] = [FakeAuthorizationValue], ["Accept"] = ["application/json"] },
             RequestBody = """{"user":"bob","password":"hunter2"}""",
             ResponseStatusCode = 503,
             TraceId = "trace-1"
