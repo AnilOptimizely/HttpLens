@@ -25,6 +25,10 @@ This decision record tracks reserved NuGet package IDs for the Lens family for .
 
 The shared contracts (namespace and assembly `Lens.Abstractions`) are published under the package ID `HttpLens.Abstractions`, because the `Lens.` ID prefix is reserved on nuget.org by another owner. The package is the supported shared contract package for Lens-family producers and consumers. Unlike the reserved product package IDs above, it is intended to be consumed as a real shared dependency rather than held as a placeholder-only reservation.
 
+## Tool package
+
+`HttpLens.Tool` (from 1.4.0) ships the `dotnet lens` global tool (`ToolCommandName` `dotnet-lens`) for `.lens` files from every Lens. A .NET tool must be its own package, which is why this is the only new package for the shared Lens host. The host itself (`AddLens`, `MapLens`, exporters) lives in `HttpLens.Core` and `HttpLens.Dashboard`; see [ADR-001](lens-core-adr-001.md).
+
 ## Confirmation
 
 All reserved package IDs listed above have placeholder packages published as version `0.0.1-placeholder`.

@@ -2,6 +2,8 @@ using System.Security.Claims;
 using System.Text.Encodings.Web;
 using HttpLens.Core.Extensions;
 using HttpLens.Dashboard.Extensions;
+using Lens.Core;
+using Lens.Dashboard;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
@@ -36,6 +38,15 @@ builder.Services.AddHttpLens(builder.Environment, opts =>
     opts.AllowedEnvironments = allowedEnvs;
 });
 
+// Shared Lens host: one /lens dashboard for every installed Lens (HTTP today; JwtLens etc. add tabs automatically).
+builder.Services.AddLens(options =>
+{
+    options.DashboardPath = "/lens";
+    options.Environments = ["Development"];
+    options.Storage = LensStorage.InMemory(maxEntries: 1000);
+})
+.AddJsonFileExporter("diagnostics.lens");
+
 builder.Services
     .AddHttpClient<GitHubService>(client =>
     {
@@ -61,6 +72,9 @@ if (httpLensRegistered)
 {
     app.MapHttpLensDashboard();
 }
+
+// Unified dashboard at /lens (no-op outside the Lens environments).
+app.MapLens();
 
 app.MapGet("/api/github", async ([FromServices] GitHubService svc) => Results.Content(await svc.GetUserAsync(), "application/json"));
 app.MapGet("/api/weather", async ([FromServices] WeatherService svc) => Results.Content(await svc.GetCurrentWeatherAsync(), "application/json"));
