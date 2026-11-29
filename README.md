@@ -62,6 +62,40 @@ app.Run();
 
 Then open **https://localhost:5001/_httplens** in your browser.
 
+## Unified Lens dashboard (`/lens`)
+
+HttpLens 1.4 also hosts the shared Lens foundation. One `/lens` dashboard shows a tab for every installed Lens, so installing JwtLens adds a JWT tab automatically.
+
+```csharp
+using Lens.Core;
+using Lens.Dashboard;
+
+builder.Services.AddHttpLens();
+builder.Services.AddJwtLens(); // any Lens: its tab appears automatically
+
+builder.Services.AddLens(options =>
+{
+    options.DashboardPath = "/lens";        // unified dashboard
+    options.Environments = ["Development"]; // safety (default); "*" = all environments
+    options.Storage = LensStorage.InMemory(maxEntries: 1000); // or LensStorage.Sqlite("lens.db")
+})
+.AddConsoleExporter()
+.AddJsonFileExporter("diagnostics.lens")
+.AddOpenTelemetryExporter()               // ActivitySource/Meter "Lens"
+.AddSeqExporter("http://localhost:5341");
+
+var app = builder.Build();
+app.MapLens(); // /lens (also maps /_httplens for the HTTP tab)
+```
+
+- **`ILensRecorder`**: a shared in-memory ring buffer or SQLite store (per-module limits) that every Lens writes `LensEntry`s to.
+- **`ILensModule`**: the contract a Lens implements to get a tab (id, icon, order, optional dashboard URL). Plain `ILensDiagnosticsContributor`s also get a tab.
+- **Shared redaction**: secrets (`Authorization`, `Cookie`, `password`, `token`, `client_secret`, … plus `options.SensitiveKeys`) are replaced with `[REDACTED]` in headers, query strings, and form/JSON bodies before anything is stored or exported.
+- **Security**: `/lens` maps nothing outside `options.Environments` and supports `ApiKey` (`X-Lens-Key` header or `?key=`), `AllowedIpRanges` and `AuthorizationPolicy`.
+- **`dotnet lens`**: `dotnet tool install -g HttpLens.Tool`, then `dotnet lens summary|list|show|convert --to har <file.lens>`. Download `.lens` files from the dashboard's **Export .lens** button or from the JSON file exporter.
+
+See [ADR-001](docs/lens-core-adr-001.md) for the design.
+
 ## Configuration
 
 | Option | Default | Description |

@@ -3,7 +3,7 @@
     <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <PackageId>HttpLens.Core</PackageId>
-    <Description>HttpLens Core — HttpClient interception and traffic storage</Description>
+    <Description>HttpLens Core — HttpClient interception, traffic storage, and the shared Lens host (AddLens, recorder, redaction, exporters)</Description>
     <IncludeSymbols>true</IncludeSymbols>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
@@ -11,7 +11,7 @@
     <Copyright>Anil Patel 2026</Copyright>
     <RepositoryUrl>https://github.com/AnilOptimizely/HttpLens</RepositoryUrl>
     <PackageProjectUrl>https://github.com/AnilOptimizely/HttpLens/tree/main/src/HttpLens.Core</PackageProjectUrl>
-    <Version>1.3.0.0</Version>
+    <Version>1.4.0.0</Version>
     <RepositoryType>git</RepositoryType>
     <Title>HttpLens.Core</Title>
   </PropertyGroup>
@@ -25,7 +25,12 @@
     <PackageReference Include="Microsoft.Extensions.Options" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\Lens.Abstractions\Lens.Abstractions.csproj" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="HttpLens.Core.Tests" />
+    <InternalsVisibleTo Include="HttpLens.Dashboard" />
+    <InternalsVisibleTo Include="HttpLens.Tool" />
   </ItemGroup>
   <ItemGroup>
     <None Include="../../README.HttpLens.Core.md" Pack="true" PackagePath="/README.md" />

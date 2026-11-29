@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lens</title>
+<style>
+  :root { --bg:#0f1115; --panel:#171a21; --line:#2a2f3a; --text:#e6e6e6; --muted:#8b93a7; --accent:#5b9dff; --warn:#e7b416; --err:#ff5c5c; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); display:flex; height:100vh; }
+  nav { width:220px; background:var(--panel); border-right:1px solid var(--line); display:flex; flex-direction:column; }
+  nav h1 { font-size:18px; margin:0; padding:16px; border-bottom:1px solid var(--line); }
+  nav button { all:unset; cursor:pointer; padding:10px 16px; display:flex; gap:8px; align-items:center; }
+  nav button:hover { background:#1f2430; }
+  nav button.active { background:#232a38; border-left:3px solid var(--accent); padding-left:13px; }
+  nav .count { margin-left:auto; color:var(--muted); font-size:12px; }
+  nav .empty { padding:16px; color:var(--muted); }
+  main { flex:1; display:flex; flex-direction:column; min-width:0; }
+  header { padding:12px 16px; border-bottom:1px solid var(--line); display:flex; gap:12px; align-items:center; }
+  header h2 { margin:0; font-size:16px; }
+  header .meta { color:var(--muted); font-size:12px; }
+  header .spacer { flex:1; }
+  header a, header button { color:var(--accent); background:none; border:1px solid var(--line); border-radius:4px; padding:4px 10px; cursor:pointer; text-decoration:none; font:inherit; }
+  .cards { display:flex; gap:12px; padding:12px 16px; flex-wrap:wrap; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:8px 12px; min-width:120px; }
+  .card .k { color:var(--muted); font-size:12px; }
+  .card .v { font-size:18px; }
+  .content { flex:1; overflow:auto; display:flex; min-height:0; }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; padding:6px 12px; border-bottom:1px solid var(--line); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:520px; }
+  th { color:var(--muted); font-weight:normal; position:sticky; top:0; background:var(--bg); }
+  tr.row { cursor:pointer; } tr.row:hover { background:#1a1f29; }
+  .Warning { color:var(--warn); } .Error { color:var(--err); }
+  .list { flex:1; overflow:auto; }
+  .detail { width:45%; border-left:1px solid var(--line); overflow:auto; padding:12px; display:none; }
+  .detail.open { display:block; }
+  pre { white-space:pre-wrap; word-break:break-all; margin:0; font-size:12px; }
+  iframe { flex:1; border:0; width:100%; background:#fff; }
+  .muted { color:var(--muted); padding:16px; }
+</style>
+</head>
+<body data-lens-base-path="__LENS_BASE_PATH__">
+<nav><h1>🔎 Lens</h1><div id="nav"></div></nav>
+<main>
+  <header>
+    <h2 id="title">Lens</h2><span class="meta" id="meta"></span><span class="spacer"></span>
+    <button id="toggle" type="button" hidden>Entries</button>
+    <a id="export" href="#" download>Export .lens</a>
+    <button id="clear" type="button">Clear</button>
+  </header>
+  <div class="cards" id="cards"></div>
+  <div class="content" id="content"></div>
+</main>
+<script>
+(() => {
+  const base = document.body.dataset.lensBasePath;
+  const params = new URLSearchParams(location.search);
+  if (params.get('key')) sessionStorage.setItem('lens-key', params.get('key'));
+  const key = sessionStorage.getItem('lens-key');
+  const headers = key ? { 'X-Lens-Key': key } : {};
+  const withKey = url => key ? url + (url.includes('?') ? '&' : '?') + 'key=' + encodeURIComponent(key) : url;
+  const el = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; };
+  const api = async (path, init = {}) => {
+    const res = await fetch(base + '/api' + path, { ...init, headers: { ...headers, ...(init.headers || {}) } });
+    if (!res.ok) throw new Error(res.status + ' ' + res.statusText);
+    return res.status === 204 ? null : res.json();
+  };
+
+  let modules = [], current = null, showEmbedded = true, timer = null;
+
+  async function loadModules() {
+    try { modules = await api('/modules'); }
+    catch (e) { document.getElementById('nav').replaceChildren(el('div', { className: 'empty', textContent: 'Failed to load: ' + e.message })); return; }
+    const nav = document.getElementById('nav');
+    if (modules.length === 0) { nav.replaceChildren(el('div', { className: 'empty', textContent: 'No Lens modules installed.' })); return; }
+    nav.replaceChildren(...modules.map(m => {
+      const b = el('button', { type: 'button', className: m.id === current ? 'active' : '' },
+        el('span', { textContent: m.icon }), el('span', { textContent: m.displayName }), el('span', { className: 'count', textContent: m.entryCount }));
+      b.onclick = () => { location.hash = m.id; };
+      return b;
+    }));
+    const wanted = location.hash.slice(1);
+    const next = modules.find(m => m.id === wanted) || modules.find(m => m.id === current) || modules[0];
+    if (next.id !== current) select(next.id); else renderHeader(next);
+  }
+
+  function renderHeader(m) {
+    document.getElementById('title').textContent = m.icon + ' ' + m.displayName;
+    document.getElementById('meta').textContent = [m.packageId, m.version && 'v' + m.version, m.description].filter(Boolean).join(' · ');
+    document.getElementById('export').href = withKey(base + '/api/export?module=' + encodeURIComponent(m.id));
+    const toggle = document.getElementById('toggle');
+    toggle.hidden = !m.dashboardUrl;
+    toggle.textContent = showEmbedded ? 'Entries' : 'Dashboard';
+    const data = (m.snapshot && m.snapshot.data) || {};
+    document.getElementById('cards').replaceChildren(
+      el('div', { className: 'card' }, el('div', { className: 'k', textContent: 'Lens entries' }), el('div', { className: 'v', textContent: m.entryCount })),
+      ...Object.entries(data).map(([k, v]) => el('div', { className: 'card' }, el('div', { className: 'k', textContent: k }), el('div', { className: 'v', textContent: v }))));
+  }
+
+  function select(id) {
+    current = id;
+    const m = modules.find(x => x.id === id);
+    document.querySelectorAll('#nav button').forEach((b, i) => b.classList.toggle('active', modules[i].id === id));
+    renderHeader(m);
+    clearInterval(timer);
+    const content = document.getElementById('content');
+    if (m.dashboardUrl && showEmbedded) {
+      content.replaceChildren(el('iframe', { src: withKey(m.dashboardUrl), title: m.displayName }));
+      return;
+    }
+    content.replaceChildren(el('div', { className: 'list', id: 'list' }), el('div', { className: 'detail', id: 'detail' }));
+    loadEntries();
+    timer = setInterval(loadEntries, 3000);
+  }
+
+  async function loadEntries() {
+    const list = document.getElementById('list');
+    if (!list) return;
+    let page;
+    try { page = await api('/modules/' + encodeURIComponent(current) + '/entries?take=200'); }
+    catch (e) { list.replaceChildren(el('div', { className: 'muted', textContent: e.message })); return; }
+    if (page.entries.length === 0) { list.replaceChildren(el('div', { className: 'muted', textContent: 'No entries recorded yet.' })); return; }
+    const thead = el('thead', {}, el('tr', {}, ...['Time', 'Kind', 'Severity', 'Summary', 'Duration'].map(h => el('th', { textContent: h }))));
+    const tbody = el('tbody', {}, ...page.entries.map(e => {
+      const tr = el('tr', { className: 'row' },
+        el('td', { textContent: new Date(e.timestamp).toLocaleTimeString() }),
+        el('td', { textContent: e.kind }),
+        el('td', { className: e.severity, textContent: e.severity }),
+        el('td', { textContent: e.summary, title: e.summary }),
+        el('td', { textContent: e.duration ? e.duration : '' }));
+      tr.onclick = () => showDetail(e.id);
+      return tr;
+    }));
+    list.replaceChildren(el('table', {}, thead, tbody));
+  }
+
+  async function showDetail(id) {
+    const detail = document.getElementById('detail');
+    detail.classList.add('open');
+    try { detail.replaceChildren(el('pre', { textContent: JSON.stringify(await api('/entries/' + id), null, 2) })); }
+    catch (e) { detail.replaceChildren(el('div', { className: 'muted', textContent: e.message })); }
+  }
+
+  document.getElementById('toggle').onclick = () => { showEmbedded = !showEmbedded; select(current); };
+  document.getElementById('clear').onclick = async () => {
+    if (!current || !confirm('Clear Lens entries for "' + current + '"?')) return;
+    await api('/modules/' + encodeURIComponent(current) + '/entries', { method: 'DELETE' });
+    loadModules(); loadEntries();
+  };
+  window.addEventListener('hashchange', () => { const id = location.hash.slice(1); if (modules.some(m => m.id === id) && id !== current) select(id); });
+  loadModules();
+  setInterval(loadModules, 5000);
+})();
+</script>
+</body>
+</html>

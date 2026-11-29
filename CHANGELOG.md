@@ -1,5 +1,27 @@
 # Changelog
 
+## [1.4.0] — Lens host (`/lens`)
+
+The shared Lens foundation, built into the existing packages. See [ADR-001](docs/lens-core-adr-001.md).
+
+### Added
+
+- `HttpLens.Abstractions` 0.2.0 (additive): `LensEntry`, `LensSeverity`, `ILensRecorder`, `ILensModule`, `ILensExporter`, `IRedactionPipeline`, `DefaultRedactionPipeline`.
+- `HttpLens.Core`: `services.AddLens(options => …)` with `DashboardPath`, `Environments` (default `["Development"]`, `"*"` = all), `Storage = LensStorage.InMemory(maxEntries)` / `LensStorage.Sqlite(path, maxEntries)`, `ApiKey`, `AllowedIpRanges`, `AuthorizationPolicy`, `SensitiveKeys`.
+- Exporters: `.AddConsoleExporter()`, `.AddJsonFileExporter(path)` (`.lens` NDJSON), `.AddOpenTelemetryExporter()` (`ActivitySource`/`Meter` "Lens"), `.AddSeqExporter(url, apiKey)`, `.AddExporter<T>()`. They run on a bounded background queue and failures are isolated.
+- `AddHttpLens()` registers the Lens host, the `http` module, and a bridge that copies each captured request into the recorder as a fully redacted `LensEntry`.
+- `HttpLens.Dashboard`: `app.MapLens()` serves a unified dashboard at `/lens`:
+  - a left-nav tab for every `ILensModule` and every `ILensDiagnosticsContributor`, so JwtLens 0.2.0 appears automatically
+  - an entries/detail view and `.lens` export
+  - the HTTP tab embeds the existing dashboard (mapped automatically)
+- New package `HttpLens.Tool`: the `dotnet lens` CLI for `.lens` files (`summary`, `list`, `show`, `convert --to har`).
+- `HttpLensOptions.FullyRedactSensitiveHeaders` (opt-in): `[REDACTED]` masking in `/_httplens`.
+
+### Unchanged
+
+- Behavior, defaults and security of `/_httplens` and `ITrafficStore`.
+
+
 ## [1.3.0] — Real-Time & Persistence
 
 ### Added

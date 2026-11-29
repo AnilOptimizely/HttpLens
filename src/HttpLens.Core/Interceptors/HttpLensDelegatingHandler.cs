@@ -99,8 +99,8 @@ public sealed class HttpLensDelegatingHandler(ITrafficStore store, IOptionsMonit
                 record.AttemptNumber = attempt;
 
             // Mask sensitive headers before storing.
-            record.RequestHeaders = SensitiveHeaderMasker.Mask(record.RequestHeaders, options.SensitiveHeaders);
-            record.ResponseHeaders = SensitiveHeaderMasker.Mask(record.ResponseHeaders, options.SensitiveHeaders);
+            record.RequestHeaders = SensitiveHeaderMasker.Mask(record.RequestHeaders, options.SensitiveHeaders, options.FullyRedactSensitiveHeaders);
+            record.ResponseHeaders = SensitiveHeaderMasker.Mask(record.ResponseHeaders, options.SensitiveHeaders, options.FullyRedactSensitiveHeaders);
 
             _store.Add(record);
         }
