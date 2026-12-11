@@ -165,6 +165,9 @@ export class DetailPanel {
           <pre id="export-csharp" class="body-pre export-pre"><code>${escapeHtml(csharpCode)}</code></pre>
         </div>
 
+        <h4>.http file</h4>
+        <button class="har-download-btn" id="btn-export-http">📝 Download .http</button>
+
         <h4>HAR</h4>
         <button class="har-download-btn" id="btn-export-single-har">📦 Download HAR</button>
       </div>`;

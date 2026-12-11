@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 
 namespace HttpLens.Dashboard.Extensions;
@@ -14,27 +15,57 @@ namespace HttpLens.Dashboard.Extensions;
 public static class EndpointRouteBuilderExtensions
 {
     /// <summary>
-    /// Mounts the HttpLens dashboard SPA and its JSON API at <paramref name="path"/>.
-    /// Security middleware (<see cref="EnabledGuardMiddleware"/>, <see cref="IpAllowlistMiddleware"/>,
-    /// <see cref="ApiKeyAuthMiddleware"/>) is applied automatically — no additional
-    /// <c>UseMiddleware</c> calls are required in the host application.
+    /// Mounts the HttpLens dashboard SPA, its JSON API and SignalR hub at <paramref name="path"/>.
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Nothing is mapped (so every dashboard route returns 404) unless the hosting environment is allowed by
+    /// <see cref="HttpLensOptions.AllowedEnvironments"/> (Development when empty) or
+    /// <see cref="HttpLensOptions.AllowAllEnvironments"/> is set.
+    /// </para>
+    /// <para>
+    /// Outside Development, <see cref="HttpLensOptions.ApiKey"/> or <see cref="HttpLensOptions.AuthorizationPolicy"/>
+    /// must be configured; otherwise an <see cref="InvalidOperationException"/> is thrown at startup.
+    /// </para>
+    /// <para>
+    /// The enabled switch, IP allowlist and API key are enforced on the JSON API and hub. The SPA shell
+    /// (static HTML/JS, no traffic data) is gated by the enabled switch, IP allowlist and authorization policy only.
+    /// </para>
+    /// </remarks>
     /// <param name="endpoints">The application's endpoint route builder.</param>
-    /// <param name="path">The base URL path. Defaults to <c>/_httplens</c>.</param>
+    /// <param name="path">The base URL path. Defaults to <see cref="HttpLensOptions.DashboardPath"/>.</param>
     public static IEndpointRouteBuilder MapHttpLensDashboard(
         this IEndpointRouteBuilder endpoints,
-        string path = "/_httplens")
+        string? path = null)
     {
-        // Resolve the authorization policy from current options.
         var optionsMonitor = endpoints.ServiceProvider.GetRequiredService<IOptionsMonitor<HttpLensOptions>>();
-        var authorizationPolicy = optionsMonitor.CurrentValue.AuthorizationPolicy;
+        var options = optionsMonitor.CurrentValue;
+        var environment = endpoints.ServiceProvider.GetService<IHostEnvironment>();
 
-        // Register the JSON API endpoints with the optional authorization policy,
-        // then apply a security endpoint filter for EnabledGuard / IpAllowlist / ApiKey.
+        if (!HttpLensEnvironment.IsAllowed(options, environment))
+            return endpoints;
+
+        if (environment?.IsDevelopment() != true &&
+            string.IsNullOrEmpty(options.ApiKey) &&
+            string.IsNullOrEmpty(options.AuthorizationPolicy))
+        {
+            throw new InvalidOperationException(
+                $"HttpLens dashboard is enabled in the '{environment?.EnvironmentName ?? "(unknown)"}' environment " +
+                $"without authentication. Set {nameof(HttpLensOptions)}.{nameof(HttpLensOptions.ApiKey)} or " +
+                $"{nameof(HttpLensOptions)}.{nameof(HttpLensOptions.AuthorizationPolicy)}, or restrict " +
+                $"{nameof(HttpLensOptions.AllowedEnvironments)} to Development.");
+        }
+
+        path = string.IsNullOrWhiteSpace(path) ? options.DashboardPath : path;
+        path = "/" + path.Trim().Trim('/');
+
+        var authorizationPolicy = options.AuthorizationPolicy;
+
+        // JSON API: header-only API key.
         var apiGroup = endpoints.MapHttpLensApi(path, authorizationPolicy);
         apiGroup.AddEndpointFilter(async (ctx, next) =>
         {
-            var securityFailure = ValidateSecurity(ctx.HttpContext);
+            var securityFailure = ValidateSecurity(ctx.HttpContext, allowQueryKey: false);
             if (securityFailure is not null)
                 return securityFailure;
 
@@ -42,22 +73,21 @@ public static class EndpointRouteBuilderExtensions
         });
 
         // SignalR endpoint for real-time updates (when SignalR services are available).
+        // Browsers cannot send custom headers on WebSocket/SSE, so the hub also accepts ?key=.
         if (endpoints.ServiceProvider.GetService<Microsoft.AspNetCore.SignalR.HubLifetimeManager<TrafficHub>>() is not null)
         {
             var hubEndpoint = endpoints.MapHub<TrafficHub>($"{path}/hub").ExcludeFromDescription();
-            ApplySecurityGate(hubEndpoint);
+            ApplySecurityGate(hubEndpoint, allowQueryKey: true);
             if (!string.IsNullOrEmpty(authorizationPolicy))
                 hubEndpoint.RequireAuthorization(authorizationPolicy);
         }
 
-        // Build a security sub-pipeline that wraps each SPA route.
-        // Order: EnabledGuard → IpAllowlist → ApiKey → handler.
-        RequestDelegate BuildSecuredHandler(RequestDelegate handler)
+        // SPA shell pipeline: EnabledGuard → IpAllowlist → handler.
+        RequestDelegate BuildShellHandler(RequestDelegate handler)
         {
             var appBuilder = endpoints.CreateApplicationBuilder();
             appBuilder.UseMiddleware<EnabledGuardMiddleware>(path);
             appBuilder.UseMiddleware<IpAllowlistMiddleware>(path);
-            appBuilder.UseMiddleware<ApiKeyAuthMiddleware>(path);
             appBuilder.Run(handler);
             return appBuilder.Build();
         }
@@ -85,13 +115,13 @@ public static class EndpointRouteBuilderExtensions
             }
         }
 
-        var securedPipeline = BuildSecuredHandler(ServeStaticOrIndex);
+        var shellPipeline = BuildShellHandler(ServeStaticOrIndex);
 
         // Map both /_httplens/{**slug} (catches /_httplens/ and all sub-paths)
-        var catchAll = endpoints.Map($"{path}/{{**slug}}", securedPipeline).ExcludeFromDescription();
+        var catchAll = endpoints.Map($"{path}/{{**slug}}", shellPipeline).ExcludeFromDescription();
 
         // Map /_httplens exactly (no trailing slash) using the same handler — no redirect.
-        var baseRoute = endpoints.Map(path, securedPipeline).ExcludeFromDescription();
+        var baseRoute = endpoints.Map(path, shellPipeline).ExcludeFromDescription();
 
         // Apply ASP.NET Core authorization policy to SPA routes when configured.
         if (!string.IsNullOrEmpty(authorizationPolicy))
@@ -103,7 +133,7 @@ public static class EndpointRouteBuilderExtensions
         return endpoints;
     }
 
-    private static IResult? ValidateSecurity(HttpContext context)
+    private static IResult? ValidateSecurity(HttpContext context, bool allowQueryKey)
     {
         var monitor = context.RequestServices.GetRequiredService<IOptionsMonitor<HttpLensOptions>>();
         var opts = monitor.CurrentValue;
@@ -120,22 +150,14 @@ public static class EndpointRouteBuilderExtensions
                 statusCode: StatusCodes.Status403Forbidden);
         }
 
-        var apiKey = opts.ApiKey;
-        if (string.IsNullOrEmpty(apiKey))
-            return null;
-
-        var providedKey =
-            context.Request.Headers[ApiKeyAuthMiddleware.HeaderName].FirstOrDefault()
-            ?? context.Request.Query[ApiKeyAuthMiddleware.QueryParamName].FirstOrDefault();
-
-        return string.Equals(providedKey, apiKey, StringComparison.Ordinal)
+        return ApiKeyValidator.IsAuthorized(context, opts.ApiKey, allowQueryKey)
             ? null
             : Results.Json(
                 new { error = "Invalid or missing HttpLens API key" },
                 statusCode: StatusCodes.Status401Unauthorized);
     }
 
-    private static void ApplySecurityGate(IEndpointConventionBuilder builder)
+    private static void ApplySecurityGate(IEndpointConventionBuilder builder, bool allowQueryKey)
     {
         builder.Add(endpointBuilder =>
         {
@@ -145,7 +167,7 @@ public static class EndpointRouteBuilderExtensions
 
             endpointBuilder.RequestDelegate = async context =>
             {
-                var securityFailure = ValidateSecurity(context);
+                var securityFailure = ValidateSecurity(context, allowQueryKey);
                 if (securityFailure is not null)
                 {
                     await securityFailure.ExecuteAsync(context);

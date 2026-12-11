@@ -1,4 +1,7 @@
 <Solution>
+  <Folder Name="/benchmarks/">
+    <Project Path="benchmarks/HttpLens.Benchmarks/HttpLens.Benchmarks.csproj" />
+  </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/SampleWebApi/SampleWebApi.csproj" />
     <Project Path="samples/SampleWithPolly/SampleWithPolly.csproj" />

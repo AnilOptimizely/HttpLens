@@ -15,6 +15,10 @@ public static class ServiceCollectionExtensions
     /// <summary>
     /// Adds the HttpLens traffic store, delegating handler, and wires the handler
     /// to every <c>HttpClient</c> registered via <c>IHttpClientFactory</c>.
+    /// Capture is only active when the registered <see cref="IHostEnvironment"/> is allowed by
+    /// <see cref="HttpLensOptions.AllowedEnvironments"/> (Development when empty) or
+    /// <see cref="HttpLensOptions.AllowAllEnvironments"/> is set. Without an <see cref="IHostEnvironment"/>,
+    /// nothing is captured unless <see cref="HttpLensOptions.AllowAllEnvironments"/> is set.
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <param name="configure">Optional callback to customise <see cref="HttpLensOptions"/>.</param>
@@ -36,13 +40,22 @@ public static class ServiceCollectionExtensions
                 : sp.GetRequiredService<InMemoryTrafficStore>();
         });
         services.AddTransient<HttpLensDelegatingHandler>();
+        TryAddHttpContextAccessor(services);
+        services.TryAddSingleton(sp => new InboundRequestPathResolver(sp));
 
-        // Auto-attach to every named/typed HttpClient registered via IHttpClientFactory.
+        // Auto-attach to every named/typed HttpClient registered via IHttpClientFactory,
+        // but only when the hosting environment is allowed (Development by default).
         services.ConfigureAll<HttpClientFactoryOptions>(factoryOptions =>
         {
             factoryOptions.HttpMessageHandlerBuilderActions.Add(builder =>
             {
+                var options = builder.Services.GetRequiredService<IOptionsMonitor<HttpLensOptions>>().CurrentValue;
+                if (!HttpLensEnvironment.IsAllowed(options, builder.Services.GetService<IHostEnvironment>()))
+                    return;
+
                 var handler = builder.Services.GetRequiredService<HttpLensDelegatingHandler>();
+                handler.ClientName = string.IsNullOrEmpty(builder.Name) ? "(unnamed)" : builder.Name;
+                handler.InboundRequestPathResolver = builder.Services.GetService<InboundRequestPathResolver>();
                 builder.AdditionalHandlers.Add(handler);
             });
         });
@@ -58,8 +71,9 @@ public static class ServiceCollectionExtensions
     /// <summary>
     /// Adds the HttpLens traffic store, delegating handler, and wires the handler
     /// to every <c>HttpClient</c> registered via <c>IHttpClientFactory</c>.
-    /// When <see cref="HttpLensOptions.AllowedEnvironments"/> is configured, HttpLens is only
-    /// registered if the current hosting environment is in that list.
+    /// HttpLens is only registered when <paramref name="environment"/> is allowed by
+    /// <see cref="HttpLensOptions.AllowedEnvironments"/> (Development when empty) or
+    /// <see cref="HttpLensOptions.AllowAllEnvironments"/> is set.
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <param name="environment">The current hosting environment used to check <see cref="HttpLensOptions.AllowedEnvironments"/>.</param>
@@ -69,17 +83,33 @@ public static class ServiceCollectionExtensions
         IHostEnvironment environment,
         Action<HttpLensOptions>? configure = null)
     {
+        ArgumentNullException.ThrowIfNull(environment);
+
         var tempOptions = new HttpLensOptions();
         configure?.Invoke(tempOptions);
 
-        if (tempOptions.AllowedEnvironments.Count > 0 &&
-            !tempOptions.AllowedEnvironments.Contains(
-                environment.EnvironmentName, StringComparer.OrdinalIgnoreCase))
-        {
+        if (!HttpLensEnvironment.IsAllowed(tempOptions, environment))
             return services;
-        }
 
         return services.AddHttpLens(configure);
+    }
+
+    private static void TryAddHttpContextAccessor(IServiceCollection services)
+    {
+        const string extensionsTypeName = "Microsoft.Extensions.DependencyInjection.HttpServiceCollectionExtensions, Microsoft.AspNetCore.Http";
+        var method = Type.GetType(extensionsTypeName, throwOnError: false)?
+            .GetMethod("AddHttpContextAccessor", [typeof(IServiceCollection)]);
+        if (method is null)
+            return;
+
+        try
+        {
+            _ = method.Invoke(null, [services]);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Trace.WriteLine($"HttpLens: failed to invoke AddHttpContextAccessor(IServiceCollection): {ex}");
+        }
     }
 
     private static void TryAddTrafficHubNotifier(IServiceCollection services)

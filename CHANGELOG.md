@@ -1,5 +1,55 @@
 # Changelog
 
+## [2.0.0] — Safe by default
+
+HttpLens 2.0 changes several defaults so that installing the package can never leak credentials or expose an open dashboard. These are **breaking changes**; see *Migrating from 1.x* below.
+
+### Breaking changes
+
+- **Development only by default.** An empty `AllowedEnvironments` now means `["Development"]` (via `EnvironmentGuard.DefaultAllowedEnvironments`), in both `AddHttpLens` overloads. In any other environment no capture handler is attached, the diagnostic interceptor does not start, and `MapHttpLensDashboard()` maps no routes (404). If no `IHostEnvironment` is registered, capture is off.
+- **No unauthenticated dashboard outside Development.** `MapHttpLensDashboard()` throws `InvalidOperationException` at startup when the dashboard is allowed in a non-Development environment without `ApiKey` or `AuthorizationPolicy`.
+- **API key via header only.** The JSON API accepts the key only in the `X-HttpLens-Key` header; `?key=` is rejected with 401. The SignalR hub still accepts `?key=` because browsers cannot set headers on WebSocket/SSE connections. The static SPA shell is served without a key. The SPA removes `?key=` from the address bar after reading it.
+- **Full redaction.** Sensitive header values are stored as `[REDACTED]` instead of showing the first and last 4 characters. `Proxy-Authorization` was added to `SensitiveHeaders`.
+- **Body and query-string redaction.** JSON and `application/x-www-form-urlencoded` bodies have sensitive fields (`access_token`, `refresh_token`, `id_token`, `client_secret`, `password`, …) replaced with `[REDACTED]`, and sensitive query parameters (`code`, `access_token`, `api_key`, `key`, `sig`, …) are redacted in the stored URI. Redaction uses `Lens.Abstractions.IRedactor`.
+- **Streaming and binary bodies are not captured.** `text/event-stream`, NDJSON, multipart, image/audio/video, `application/octet-stream` and similar responses are passed through untouched. Responses larger than `MaxBodyCaptureSize` (or with unknown length) are read only up to the limit, and the remainder is streamed to the caller instead of being buffered.
+
+### Added
+
+- `HttpLensOptions.AllowAllEnvironments` — explicit escape hatch that disables the environment guard.
+- `HttpLensOptions.SensitiveBodyKeys` and `HttpLensOptions.SensitiveQueryKeys`.
+- `HttpTrafficRecord.HttpClientName` is now populated for `IHttpClientFactory` clients (previously always `(unnamed)`).
+- `HttpTrafficRecord.InboundRequestPath` is now populated (`"GET /orders/42"`) from the current `HttpContext`, or from the parent `Activity`'s `http.route` tag.
+- `.http` export: `GET {DashboardPath}/api/traffic/{id}/export/http` and an **.http** button in the dashboard (VS Code REST Client / Visual Studio / Rider format).
+- Lens family integration: `GET {DashboardPath}/api/lenses` lists every registered `ILensDiagnosticsContributor`, and the dashboard renders a generic key/value tab for each one. A contributor that throws is reported with its exception type name (never the message).
+- `HttpLens.Core` now references `HttpLens.Abstractions`.
+- `benchmarks/HttpLens.Benchmarks` — BenchmarkDotNet project measuring handler overhead (disabled / enabled without bodies / enabled with bodies).
+- `global.json` (.NET 10 SDK, `rollForward: latestFeature`).
+
+### Changed
+
+- `MapHttpLensDashboard(string? path = null)` — the path now defaults to `HttpLensOptions.DashboardPath` instead of a hard-coded `/_httplens`.
+- API keys are compared in constant time (SHA-256 + `CryptographicOperations.FixedTimeEquals`).
+- CI and release workflows install the .NET 8, 9 and 10 SDKs so every target framework is built and tested.
+- Fixed the stale `SensitiveHeaders` XML documentation ("Not implemented in v0.1").
+
+### Removed
+
+- The unused `Microsoft.AspNetCore.SignalR` 1.2.9 central package version (SignalR comes from the `Microsoft.AspNetCore.App` framework reference).
+
+### Migrating from 1.x
+
+| If you… | Do this |
+|---|---|
+| Use HttpLens only in Development | Nothing. |
+| Run HttpLens in Staging, QA or another shared environment | Add the environment to `AllowedEnvironments` **and** set `ApiKey` or `AuthorizationPolicy`. |
+| Want HttpLens in every environment (e.g. a sandbox app) | Set `AllowAllEnvironments = true` and configure `ApiKey` or `AuthorizationPolicy`. |
+| Call the API with `?key=` (scripts, bookmarks) | Send the `X-HttpLens-Key` header instead. Opening the dashboard with `?key=` still works. |
+| Write integration tests with `TestServer` | `TestServer` hosts default to `Production`; call `UseEnvironment("Development")` or set `AllowAllEnvironments = true`. |
+| Use HttpLens from a plain `ServiceCollection` (no host) | Set `AllowAllEnvironments = true`, or register an `IHostEnvironment`. |
+| Relied on partially masked header values (`Bear…xyz1`) | Values are now fully `[REDACTED]`. |
+| Need a body field or query parameter shown unredacted | Remove it from `SensitiveBodyKeys` / `SensitiveQueryKeys`. |
+| Called `MapHttpLensDashboard()` with a custom `DashboardPath` | You no longer need to pass the path twice. |
+
 ## [1.3.0] — Real-Time & Persistence
 
 ### Added

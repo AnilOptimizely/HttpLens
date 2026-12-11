@@ -64,7 +64,7 @@ export class Exporters {
     return JSON.stringify({
       log: {
         version: '1.2',
-        creator: { name: 'HttpLens', version: '1.0.0' },
+        creator: { name: 'HttpLens', version: '2.0.0' },
         entries
       }
     }, null, 2);
@@ -73,12 +73,17 @@ export class Exporters {
   /** Triggers a download of the supplied records as a .har file. */
   static downloadHar(records: HttpTrafficRecord[]): void {
     const json = Exporters.exportAsHar(records);
-    const blob = new Blob([json], { type: 'application/json' });
+    const ts = new Date().toISOString().replace(/[:.]/g, '-');
+    Exporters.downloadText(json, `httplens-${ts}.har`, 'application/json');
+  }
+
+  /** Triggers a browser download of the given text. */
+  static downloadText(text: string, fileName: string, mimeType: string): void {
+    const blob = new Blob([text], { type: mimeType });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    const ts = new Date().toISOString().replace(/[:.]/g, '-');
     a.href = url;
-    a.download = `httplens-${ts}.har`;
+    a.download = fileName;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);

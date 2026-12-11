@@ -24,6 +24,7 @@ public class CustomOptionsEndToEndTests
             .ConfigureWebHost(web =>
             {
                 web.UseTestServer(o => o.AllowSynchronousIO = true);
+                web.UseEnvironment("Development");
                 web.ConfigureServices(services =>
                 {
                     services.AddHttpLens(configure ?? (_ => { }));
@@ -119,7 +120,7 @@ public class CustomOptionsEndToEndTests
         Assert.True(record.RequestHeaders.ContainsKey("X-Custom-Secret"));
         var masked = record.RequestHeaders["X-Custom-Secret"].First();
         Assert.DoesNotContain("my-very-secret-value-12345", masked);
-        Assert.Contains("••••••••", masked);
+        Assert.Equal("[REDACTED]", masked);
 
         await host.StopAsync();
     }

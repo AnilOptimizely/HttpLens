@@ -30,6 +30,7 @@ public class EndToEndPipelineTests : IAsyncLifetime
             .ConfigureWebHost(web =>
             {
                 web.UseTestServer(o => o.AllowSynchronousIO = true);
+                web.UseEnvironment("Development");
                 web.ConfigureServices(services =>
                 {
                     services.AddHttpLens();
@@ -62,6 +63,14 @@ public class EndToEndPipelineTests : IAsyncLifetime
                         // Mock downstream endpoints that factory-created clients will call.
                         endpoints.MapGet("/mock/data", () =>
                             Results.Json(new { message = "hello world" }));
+
+                        // Inbound endpoint that makes an outbound call (D2 correlation).
+                        endpoints.MapGet("/inbound/{id}", async (string id, IHttpClientFactory factory) =>
+                        {
+                            var outbound = factory.CreateClient("TestClient");
+                            outbound.BaseAddress = new Uri("http://localhost");
+                            return Results.Text(await outbound.GetStringAsync("/mock/data"));
+                        });
 
                         endpoints.MapPost("/mock/echo", async context =>
                         {
@@ -267,7 +276,7 @@ public class EndToEndPipelineTests : IAsyncLifetime
         Assert.True(record.RequestHeaders.ContainsKey("Authorization"));
         var maskedValue = record.RequestHeaders["Authorization"].First();
         Assert.DoesNotContain("super-secret-token-12345", maskedValue);
-        Assert.Contains("••••••••", maskedValue);
+        Assert.Equal("[REDACTED]", maskedValue);
     }
 
     [Fact]
@@ -315,4 +324,17 @@ public class EndToEndPipelineTests : IAsyncLifetime
     }
     /// <summary>DTO for deserializing the traffic list API response.</summary>
     private sealed record TrafficListDto(int Total, HttpTrafficRecord[] Records);
+
+    [Fact]
+    public async Task OutboundCallDuringInboundRequest_RecordsInboundPathAndClientName()
+    {
+        var response = await _dashboardClient!.GetAsync("/inbound/42");
+        response.EnsureSuccessStatusCode();
+
+        var store = _host!.Services.GetRequiredService<HttpLens.Core.Storage.ITrafficStore>();
+        var record = Assert.Single(store.GetAll(), r => r.RequestUri.EndsWith("/mock/data"));
+        Assert.Equal("TestClient", record.HttpClientName);
+        Assert.NotNull(record.InboundRequestPath);
+        Assert.StartsWith("GET /inbound/", record.InboundRequestPath);
+    }
 }
