@@ -5,6 +5,7 @@ import { DetailPanel } from './components/detail-panel.js';
 import { Exporters } from './components/exporters.js';
 import { FilterBar } from './components/filter-bar.js';
 import { ConnectionIndicator } from './components/connection-indicator.js';
+import { LensesView } from './components/lenses-view.js';
 import { store } from './state/store.js';
 import { $ } from './utils/dom.js';
 
@@ -20,6 +21,7 @@ async function bootstrap(): Promise<void> {
   const exporters = new Exporters();
   const filterBar = new FilterBar();
   const connectionIndicator = new ConnectionIndicator();
+  const lenses = new LensesView(api);
 
   table.init();
   panel.init();
@@ -59,13 +61,23 @@ async function bootstrap(): Promise<void> {
     Exporters.downloadHar(store.getFilteredRecords());
   });
 
-  // Single record HAR download (event delegation from detail panel)
+  // Single record HAR / .http download (event delegation from detail panel)
   document.getElementById('detail-content')?.addEventListener('click', (e) => {
-    const btn = (e.target as Element).closest('#btn-export-single-har');
-    if (!btn) return;
+    const target = e.target as Element;
     const record = store.getSelectedRecord();
-    if (record) Exporters.downloadHar([record]);
+    if (!record) return;
+
+    if (target.closest('#btn-export-single-har')) {
+      Exporters.downloadHar([record]);
+    } else if (target.closest('#btn-export-http')) {
+      api.fetchHttpFile(record.id)
+        .then(text => Exporters.downloadText(text, `httplens-${record.id}.http`, 'text/plain'))
+        .catch(err => console.error('.http export failed:', err));
+    }
   });
+
+  // Lens family tabs (ILensDiagnosticsContributor discovery)
+  await lenses.init();
 }
 
 function initTheme(): void {

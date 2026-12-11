@@ -59,13 +59,15 @@ builder.Services.AddHttpLens(options =>
     options.EnableDiagnosticInterception = true; // Capture manual HttpClient (default: true)
 
     options.IsEnabled = true;                     // Master switch (default: true)
-    options.AllowedEnvironments.AddRange(["Development", "Staging"]); // Env guard
+    options.AllowedEnvironments.AddRange(["Development", "Staging"]); // Env guard (default: Development only)
     options.ApiKey = "my-secret-key";             // API key protection
     options.AuthorizationPolicy = "HttpLensAccess"; // ASP.NET Core policy
     options.AllowedIpRanges.AddRange(["127.0.0.1", "10.0.0.0/8"]); // IP allowlist
 
-    // Headers that are masked before storage
+    // Values replaced with [REDACTED] before storage
     options.SensitiveHeaders.Add("X-Custom-Secret");
+    options.SensitiveBodyKeys.Add("ssn");          // JSON / form fields
+    options.SensitiveQueryKeys.Add("session");     // query-string parameters
 });
 ```
 
@@ -74,13 +76,13 @@ builder.Services.AddHttpLens(options =>
 | `MaxStoredRecords` | `500` | Maximum records kept in the in-memory ring buffer |
 | `MaxBodyCaptureSize` | `64000` | Maximum characters captured per request/response body |
 | `DashboardPath` | `/_httplens` | URL path prefix for the dashboard and API |
-| `SensitiveHeaders` | `Authorization`, `Cookie`, `Set-Cookie`, `X-Api-Key` | Headers whose values are masked with `••••••••` |
+| `SensitiveHeaders` | `Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`, `X-Api-Key` | Headers whose values are stored as `[REDACTED]` |
 | `CaptureRequestBody` | `true` | Whether to capture and store request bodies |
 | `CaptureResponseBody` | `true` | Whether to capture and store response bodies |
 | `EnableDiagnosticInterception` | `true` | Capture traffic from manually-created `HttpClient` instances |
 | `IsEnabled` | `true` | Master switch — when `false`, capture stops and dashboard returns 404 |
-| `AllowedEnvironments` | `[]` (all) | Only register services in matching environments |
-| `ApiKey` | `null` (off) | Require `X-HttpLens-Key` header or `?key=` query param |
+| `AllowedEnvironments` | `[]` (= `Development` only) | Environments in which HttpLens captures traffic and maps the dashboard |
+| `ApiKey` | `null` (off) | Require the `X-HttpLens-Key` header (the SignalR hub also accepts `?key=`) |
 | `AuthorizationPolicy` | `null` (off) | Apply a named ASP.NET Core authorization policy |
 | `AllowedIpRanges` | `[]` (all) | Restrict by IPv4, IPv6, or CIDR range |
 | `ExcludeUrlPatterns` | `[]` | Glob patterns — URLs matching ANY pattern are NOT captured. `*` matches any characters. |
@@ -109,7 +111,7 @@ builder.Services.AddHttpLens(options =>
 
 ### Environment-Aware Registration
 
-Use the `AddHttpLens(IHostEnvironment, ...)` overload to skip service registration entirely when the current environment is not in `AllowedEnvironments`. This means zero overhead — no handlers, no storage, no routes:
+HttpLens is **Development-only by default** (2.0+). With `AddHttpLens(options => ...)` services are always registered, but the capture handler is only attached, and the dashboard only mapped, when the registered `IHostEnvironment` is allowed. If no `IHostEnvironment` is registered, nothing is captured unless `AllowAllEnvironments = true`.
 
 ```csharp
 builder.Services.AddHttpLens(builder.Environment, options =>
@@ -127,7 +129,7 @@ if (app.Services.GetService<ITrafficStore>() != null)
 
 ### Runtime Configuration with `IOptionsMonitor<T>`
 
-All options except `AllowedEnvironments` support runtime reloading via `IOptionsMonitor<T>`. If you set `reloadOnChange: true` on your configuration source, changing `IsEnabled` or `ApiKey` in `appsettings.json` takes effect immediately — no restart required:
+All options except `AllowedEnvironments` and `AllowAllEnvironments` support runtime reloading via `IOptionsMonitor<T>`. If you set `reloadOnChange: true` on your configuration source, changing `IsEnabled` or `ApiKey` in `appsettings.json` takes effect immediately — no restart required:
 
 ```json
 // appsettings.json
@@ -144,7 +146,7 @@ builder.Services.AddHttpLens(options =>
     builder.Configuration.GetSection("HttpLens").Bind(options));
 ```
 
-> **Note:** `AllowedEnvironments` is evaluated once at registration time. Changing it at runtime has no effect.
+> **Note:** `AllowedEnvironments` and `AllowAllEnvironments` are evaluated at startup. Changing them at runtime has no effect.
 
 ## Accessing Captured Traffic Programmatically
 

@@ -190,10 +190,10 @@ public static class LensEndpointRouteBuilderExtensions
             return null;
 
         var provided = context.Request.Headers[ApiKeyHeaderName].FirstOrDefault()
-            ?? context.Request.Headers[ApiKeyAuthMiddleware.HeaderName].FirstOrDefault()
-            ?? context.Request.Query[ApiKeyAuthMiddleware.QueryParamName].FirstOrDefault();
+            ?? context.Request.Headers[ApiKeyValidator.HeaderName].FirstOrDefault()
+            ?? context.Request.Query[ApiKeyValidator.QueryParamName].FirstOrDefault();
 
-        return string.Equals(provided, opts.ApiKey, StringComparison.Ordinal)
+        return ApiKeyValidator.KeysMatch(provided, opts.ApiKey)
             ? null
             : Results.Json(new { error = "Invalid or missing Lens API key" }, statusCode: StatusCodes.Status401Unauthorized);
     }

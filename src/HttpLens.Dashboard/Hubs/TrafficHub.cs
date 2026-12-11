@@ -36,18 +36,11 @@ public sealed class TrafficHub(IOptionsMonitor<HttpLensOptions> optionsMonitor) 
             return Task.CompletedTask;
         }
 
-        if (!string.IsNullOrEmpty(options.ApiKey))
+        if (!ApiKeyValidator.IsAuthorized(context, options.ApiKey, allowQueryString: true))
         {
-            var providedKey =
-                context.Request.Headers[ApiKeyAuthMiddleware.HeaderName].FirstOrDefault()
-                ?? context.Request.Query[ApiKeyAuthMiddleware.QueryParamName].FirstOrDefault();
-
-            if (!string.Equals(providedKey, options.ApiKey, StringComparison.Ordinal))
-            {
-                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-                Context.Abort();
-                return Task.CompletedTask;
-            }
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            Context.Abort();
+            return Task.CompletedTask;
         }
 
         return base.OnConnectedAsync();

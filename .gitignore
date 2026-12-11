@@ -26,3 +26,6 @@ placeholders/packages/**/*.csproj.lscache
 # Lens exports
 *.lens
 lens.db
+
+# BenchmarkDotNet
+BenchmarkDotNet.Artifacts/

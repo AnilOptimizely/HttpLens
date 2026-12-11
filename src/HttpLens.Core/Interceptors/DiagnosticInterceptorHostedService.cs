@@ -1,20 +1,29 @@
+using HttpLens.Core.Configuration;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 
 namespace HttpLens.Core.Interceptors;
 
 /// <summary>
 /// Hosted service that manages the <see cref="DiagnosticInterceptor"/> lifecycle.
-/// Starts listening on application start and disposes on shutdown.
+/// Starts listening on application start (only in allowed environments) and disposes on shutdown.
 /// </summary>
 /// <param name="interceptor">The diagnostic interceptor to manage.</param>
-internal sealed class DiagnosticInterceptorHostedService(DiagnosticInterceptor interceptor) : IHostedService
+/// <param name="optionsMonitor">HttpLens configuration monitor.</param>
+/// <param name="environment">The hosting environment, when registered.</param>
+internal sealed class DiagnosticInterceptorHostedService(
+    DiagnosticInterceptor interceptor,
+    IOptionsMonitor<HttpLensOptions> optionsMonitor,
+    IHostEnvironment? environment = null) : IHostedService
 {
     private readonly DiagnosticInterceptor _interceptor = interceptor;
 
     /// <inheritdoc />
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        _interceptor.Start();
+        if (HttpLensEnvironment.IsAllowed(optionsMonitor.CurrentValue, environment))
+            _interceptor.Start();
+
         return Task.CompletedTask;
     }
 

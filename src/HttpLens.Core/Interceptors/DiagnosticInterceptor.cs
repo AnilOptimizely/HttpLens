@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using HttpLens.Core.Configuration;
 using HttpLens.Core.Models;
+using HttpLens.Core.Redaction;
 using HttpLens.Core.Storage;
 using Microsoft.Extensions.Options;
 
@@ -26,7 +27,11 @@ namespace HttpLens.Core.Interceptors;
 /// </remarks>
 /// <param name="store">The singleton traffic store.</param>
 /// <param name="optionsMonitor">HttpLens configuration monitor supporting runtime reloading.</param>
-internal sealed class DiagnosticInterceptor(ITrafficStore store, IOptionsMonitor<HttpLensOptions> optionsMonitor)
+/// <param name="inboundRequestPathResolver">Optional resolver used to correlate records with the inbound request.</param>
+internal sealed class DiagnosticInterceptor(
+    ITrafficStore store,
+    IOptionsMonitor<HttpLensOptions> optionsMonitor,
+    InboundRequestPathResolver? inboundRequestPathResolver = null)
         : IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>, IDisposable
 {
     private readonly ITrafficStore _store = store;
@@ -106,7 +111,10 @@ internal sealed class DiagnosticInterceptor(ITrafficStore store, IOptionsMonitor
             Timestamp = DateTimeOffset.UtcNow,
             HttpClientName = "(manual)",
             RequestMethod = request.Method.Method,
-            RequestUri = uri,
+            RequestUri = TrafficRedactor.RedactUri(uri, TrafficRedactor.ForQuery(currentOptions)),
+            InboundRequestPath = inboundRequestPathResolver is not null
+                ? inboundRequestPathResolver.Resolve()
+                : InboundRequestPathResolver.FromActivity(Activity.Current),
             RequestHeaders = HeaderSnapshot.Capture(request.Headers, request.Content?.Headers),
             RequestContentType = request.Content?.Headers.ContentType?.ToString(),
             TraceId = Activity.Current?.TraceId.ToString(),
@@ -147,8 +155,8 @@ internal sealed class DiagnosticInterceptor(ITrafficStore store, IOptionsMonitor
         }
 
         // Mask sensitive headers before storing.
-        record.RequestHeaders = SensitiveHeaderMasker.Mask(record.RequestHeaders, _optionsMonitor.CurrentValue.SensitiveHeaders, _optionsMonitor.CurrentValue.FullyRedactSensitiveHeaders);
-        record.ResponseHeaders = SensitiveHeaderMasker.Mask(record.ResponseHeaders, _optionsMonitor.CurrentValue.SensitiveHeaders, _optionsMonitor.CurrentValue.FullyRedactSensitiveHeaders);
+        record.RequestHeaders = SensitiveHeaderMasker.Mask(record.RequestHeaders, _optionsMonitor.CurrentValue.SensitiveHeaders);
+        record.ResponseHeaders = SensitiveHeaderMasker.Mask(record.ResponseHeaders, _optionsMonitor.CurrentValue.SensitiveHeaders);
 
         _store.Add(record);
     }
@@ -175,8 +183,8 @@ internal sealed class DiagnosticInterceptor(ITrafficStore store, IOptionsMonitor
         record.Exception = exception?.ToString();
 
         // Mask sensitive headers before storing.
-        record.RequestHeaders = SensitiveHeaderMasker.Mask(record.RequestHeaders, _optionsMonitor.CurrentValue.SensitiveHeaders, _optionsMonitor.CurrentValue.FullyRedactSensitiveHeaders);
-        record.ResponseHeaders = SensitiveHeaderMasker.Mask(record.ResponseHeaders, _optionsMonitor.CurrentValue.SensitiveHeaders, _optionsMonitor.CurrentValue.FullyRedactSensitiveHeaders);
+        record.RequestHeaders = SensitiveHeaderMasker.Mask(record.RequestHeaders, _optionsMonitor.CurrentValue.SensitiveHeaders);
+        record.ResponseHeaders = SensitiveHeaderMasker.Mask(record.ResponseHeaders, _optionsMonitor.CurrentValue.SensitiveHeaders);
 
         _store.Add(record);
     }

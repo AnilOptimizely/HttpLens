@@ -1,4 +1,4 @@
-import type { HttpTrafficRecord, TrafficListResponse } from '../types/traffic.js';
+import type { HttpTrafficRecord, LensInfo, TrafficListResponse } from '../types/traffic.js';
 
 const SESSION_KEY = 'httplens_api_key';
 
@@ -7,12 +7,17 @@ function getStoredApiKey(): string | null {
   return sessionStorage.getItem(SESSION_KEY);
 }
 
-/** Persists the API key from the current page URL's ?key= parameter into sessionStorage. */
+/**
+ * Persists the API key from the current page URL's ?key= parameter into sessionStorage, then removes it
+ * from the address bar so it does not linger in history, bookmarks or Referer headers.
+ */
 function captureKeyFromUrl(): void {
-  const params = new URLSearchParams(window.location.search);
-  const key = params.get('key');
+  const url = new URL(window.location.href);
+  const key = url.searchParams.get('key');
   if (key) {
     sessionStorage.setItem(SESSION_KEY, key);
+    url.searchParams.delete('key');
+    window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
   }
 }
 
@@ -33,7 +38,7 @@ export class TrafficApiService {
       headers: buildHeaders(),
     });
     if (res.status === 401) {
-      throw new Error('HttpLens API key required. Navigate to /_httplens?key=<your-key>');
+      throw new Error('HttpLens API key required. Open the dashboard with ?key=<your-key> once; it is kept in session storage and sent as the X-HttpLens-Key header.');
     }
     if (!res.ok) throw new Error(`Fetch failed: ${res.status}`);
     return res.json();
@@ -45,7 +50,7 @@ export class TrafficApiService {
     });
     if (res.status === 404) return null;
     if (res.status === 401) {
-      throw new Error('HttpLens API key required. Navigate to /_httplens?key=<your-key>');
+      throw new Error('HttpLens API key required. Open the dashboard with ?key=<your-key> once; it is kept in session storage and sent as the X-HttpLens-Key header.');
     }
     if (!res.ok) throw new Error(`Fetch failed: ${res.status}`);
     return res.json();
@@ -56,5 +61,23 @@ export class TrafficApiService {
       method: 'DELETE',
       headers: buildHeaders(),
     });
+  }
+
+  /** Fetches a captured request as a .http file block (VS / Rider / VS Code REST Client). */
+  async fetchHttpFile(id: string): Promise<string> {
+    const res = await fetch(`${this.basePath}/api/traffic/${id}/export/http`, {
+      headers: buildHeaders(),
+    });
+    if (!res.ok) throw new Error(`Export failed: ${res.status}`);
+    return res.text();
+  }
+
+  /** Lists registered Lens diagnostics contributors and their latest snapshots. */
+  async fetchLenses(): Promise<LensInfo[]> {
+    const res = await fetch(`${this.basePath}/api/lenses`, {
+      headers: buildHeaders(),
+    });
+    if (!res.ok) throw new Error(`Lens discovery failed: ${res.status}`);
+    return res.json();
   }
 }

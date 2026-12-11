@@ -18,7 +18,7 @@ This package depends on `HttpLens.Core` and will pull it in automatically.
 |---|---|
 | **Embedded SPA** | A dark/light theme single-page application served from embedded resources — no external files needed |
 | **Traffic API** | RESTful JSON endpoints for listing, filtering, and exporting captured HTTP traffic |
-| **Export endpoints** | One-click export as cURL, C# `HttpClient` code, or HAR 1.2 files |
+| **Export endpoints** | One-click export as cURL, C# `HttpClient` code, `.http` requests, or HAR 1.2 files |
 | **Dashboard middleware** | Serves `index.html`, CSS, and JS bundles directly from the NuGet package |
 | **SignalR hub** | Pushes new traffic records in real-time to connected dashboard clients |
 
@@ -65,10 +65,10 @@ Filters are applied both client-side (instant) and server-side (on API calls).
 Click any row to see the full details:
 - **Request tab** — Method, URI, headers, body (with syntax highlighting for JSON)
 - **Response tab** — Status code, headers, body
-- **Headers tab** — Combined request + response headers with sensitive values masked
+- **Headers tab** — Combined request + response headers with sensitive values shown as `[REDACTED]`
 - **Timing tab** — Total duration
 - **Correlation tab** — W3C Trace ID, Parent Span ID, inbound request path, HttpClient name
-- **Export tab** — Copy as cURL or C# code with one click
+- **Export tab** — Copy as cURL, C# code or a `.http` request with one click
 
 ### 🔄 Polly Retry Grouping
 Retry attempts are grouped visually — the first attempt appears as a normal row, subsequent retries appear indented beneath it with attempt numbers.
@@ -76,7 +76,7 @@ Retry attempts are grouped visually — the first attempt appears as a normal ro
 ### 📦 HAR Export
 Download all captured traffic (or filtered results) as a HAR 1.2 file, importable in Chrome DevTools, Firefox, or any HAR viewer.
 
-### 🌙 Dark / Light Theme
+### 🧩 Lens Tabs
 Toggle between dark and light themes using the button in the header. Preference is saved to `localStorage`.
 
 ## API Endpoints
@@ -93,7 +93,7 @@ All endpoints are served under the dashboard base path (default: `/_httplens`):
 | `/_httplens/api/traffic/{id}/export/curl` | `GET` | Export a record as a cURL command |
 | `/_httplens/api/traffic/{id}/export/csharp` | `GET` | Export a record as C# HttpClient code |
 | `/_httplens/api/traffic/export/har?ids=...` | `GET` | Export records as HAR 1.2 JSON |
-| `/_httplens/hub` | `WebSocket/SignalR` | Live push channel for new traffic records |
+| `/_httplens/api/lenses` | `GET` | List registered `ILensDiagnosticsContributor` snapshots |
 
 ### Traffic API Filter Parameters
 
@@ -109,8 +109,10 @@ Filters are applied server-side before pagination. The `total` in the response r
 ## Custom Dashboard Path
 
 ```csharp
-// Mount at a custom path
-app.MapHttpLensDashboard("/my-custom-path");
+// Mount at a custom path (defaults to HttpLensOptions.DashboardPath)
+builder.Services.AddHttpLens(o => o.DashboardPath = "/my-custom-path");
+// ...
+app.MapHttpLensDashboard();
 
 // Dashboard available at: https://localhost:5001/my-custom-path
 // API available at:       https://localhost:5001/my-custom-path/api/traffic
@@ -118,7 +120,7 @@ app.MapHttpLensDashboard("/my-custom-path");
 
 ## Security
 
-Security is applied **automatically** by `MapHttpLensDashboard()` — no `UseMiddleware` calls are needed in your `Program.cs`. All security layers are opt-in; existing users who don't configure security see zero behavior change.
+Security is applied **automatically** by `MapHttpLensDashboard()` — no `UseMiddleware` calls are needed in your `Program.cs`. HttpLens is Development-only by default; outside Development an `ApiKey` or `AuthorizationPolicy` is required.
 
 ### Middleware Execution Order
 
@@ -126,12 +128,12 @@ Checks run in this order; earlier layers short-circuit so later ones are skipped
 
 1. **EnabledGuard** — returns 404 if `IsEnabled = false`
 2. **IpAllowlist** — returns 403 if client IP is not in `AllowedIpRanges`
-3. **ApiKey** — returns 401 if `X-HttpLens-Key` header or `?key=` query param is missing or wrong
+3. **ApiKey** — returns 401 if the `X-HttpLens-Key` header is missing or wrong (the SignalR hub also accepts `?key=`; the static SPA shell is served without a key)
 4. **Authorization policy** — evaluated by ASP.NET Core auth middleware
 
 ### API Key Authentication
 
-When `ApiKey` is configured, the embedded SPA automatically reads `?key=` from the page URL on load, stores it in `sessionStorage`, and injects it as an `X-HttpLens-Key` header on every API call. If a request returns 401, the UI displays a clear message.
+When `ApiKey` is configured, the embedded SPA automatically reads `?key=` from the page URL on load, stores it in `sessionStorage`, removes it from the address bar, and injects it as an `X-HttpLens-Key` header on every API call. If a request returns 401, the UI displays a clear message.
 
 Access the dashboard with the key in the URL:
 
@@ -162,6 +164,7 @@ With `appsettings.Production.json`:
 {
   "HttpLens": {
     "IsEnabled": true,
+    "AllowedEnvironments": ["Production"],
     "ApiKey": "my-production-secret",
     "AllowedIpRanges": ["10.0.0.0/8", "127.0.0.1"]
   }

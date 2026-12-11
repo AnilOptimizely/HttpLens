@@ -180,7 +180,7 @@ public class DiagnosticInterceptorTests : IDisposable
             Assert.True(record.RequestHeaders.ContainsKey("Authorization"));
             var maskedValue = record.RequestHeaders["Authorization"].First();
             Assert.DoesNotContain("super-secret-token-12345", maskedValue);
-            Assert.Contains("\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022", maskedValue);
+            Assert.Equal("[REDACTED]", maskedValue);
         }
         finally
         {
