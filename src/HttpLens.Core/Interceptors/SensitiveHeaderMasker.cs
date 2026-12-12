@@ -20,7 +20,7 @@ public static class SensitiveHeaderMasker
         {
             if (sensitiveHeaderNames.Contains(name))
             {
-                result[name] = [.. values.Select(_ => DefaultRedactor.RedactedPlaceholder)];
+                result[name] = Redacted(values.Length);
             }
             else
             {
@@ -29,5 +29,12 @@ public static class SensitiveHeaderMasker
         }
 
         return result;
+    }
+
+    private static string[] Redacted(int count)
+    {
+        var masked = new string[count];
+        Array.Fill(masked, DefaultRedactor.RedactedPlaceholder);
+        return masked;
     }
 }

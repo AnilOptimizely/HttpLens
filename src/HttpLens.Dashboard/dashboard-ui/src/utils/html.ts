@@ -1,5 +1,5 @@
-export function escapeHtml(str: string): string {
-  return str
+export function escapeHtml(str: string | null | undefined): string {
+  return (str ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')

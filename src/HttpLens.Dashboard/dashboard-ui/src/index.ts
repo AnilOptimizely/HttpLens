@@ -72,7 +72,10 @@ async function bootstrap(): Promise<void> {
     } else if (target.closest('#btn-export-http')) {
       api.fetchHttpFile(record.id)
         .then(text => Exporters.downloadText(text, `httplens-${record.id}.http`, 'text/plain'))
-        .catch(err => console.error('.http export failed:', err));
+        .catch(err => {
+          console.error('.http export failed:', err);
+          alert(`.http export failed: ${err instanceof Error ? err.message : String(err)}`);
+        });
     }
   });
 

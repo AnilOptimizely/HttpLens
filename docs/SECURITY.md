@@ -21,7 +21,7 @@ Each request layer short-circuits — if `IsEnabled = false`, the IP check never
 | Concern | 2.0 default |
 |---|---|
 | Environments | `Development` only (`AllowedEnvironments = []`). No `IHostEnvironment` registered → nothing captured. |
-| Dashboard outside Development | `MapHttpLensDashboard()` throws unless `ApiKey` or `AuthorizationPolicy` is set |
+| Dashboard outside Development | `MapHttpLensDashboard()` throws unless `ApiKey` or `AuthorizationPolicy` is set; re-checked per request (404 if the key is removed by a reload) |
 | API key transport | `X-HttpLens-Key` header for the JSON API; `?key=` accepted only by the SignalR hub |
 | API key comparison | SHA-256 + `CryptographicOperations.FixedTimeEquals` (constant time) |
 | Sensitive headers | Stored as `[REDACTED]` (`Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`, `X-Api-Key`) |
@@ -37,7 +37,7 @@ Each request layer short-circuits — if `IsEnabled = false`, the IP check never
 
 The guard is applied in every place HttpLens can act:
 
-- `AddHttpLens(IHostEnvironment, ...)` registers nothing when the environment is not allowed.
+- `AddHttpLens(IHostEnvironment, ...)` registers nothing when the environment is not allowed. The decision uses only the values set inside the `configure` callback; options bound elsewhere (for example a separate `services.Configure<HttpLensOptions>(...)` or appsettings binding outside the callback) are not seen. Bind configuration inside the callback, or use the non-environment overload, which evaluates the guard when the handler is attached.
 - `AddHttpLens(...)` always registers services, but only attaches the capture handler to `IHttpClientFactory` clients and only starts the `DiagnosticListener` interceptor when the registered `IHostEnvironment` is allowed. With no `IHostEnvironment` registered (e.g. a bare `ServiceCollection`), capture is off unless `AllowAllEnvironments = true`.
 - `MapHttpLensDashboard()` maps nothing when the environment is not allowed, so every dashboard route returns 404.
 
@@ -96,7 +96,7 @@ builder.Services.AddHttpLens(options =>
 
 Open the dashboard once with `/_httplens?key=my-secret-key`. The SPA moves the key into `sessionStorage`, removes it from the address bar and sends it as `X-HttpLens-Key` on every API call.
 
-> **Note:** an empty `ApiKey` is treated the same as `null` (no key required).
+> **Note:** an empty `ApiKey` is treated the same as `null` (no key required) **in Development only**. Outside Development, if `ApiKey` becomes empty at runtime (for example a configuration reload removes it) and no `AuthorizationPolicy` was mapped, the API and SignalR hub return 404 instead of opening up.
 
 `ApiKey` supports runtime reloading via `IOptionsMonitor<T>`.
 
@@ -178,7 +178,7 @@ Security checks are applied automatically inside `MapHttpLensDashboard()`. No `U
 | Option | Reload support |
 |---|---|
 | `IsEnabled` | ✅ Runtime reload |
-| `ApiKey` | ✅ Runtime reload |
+| `ApiKey` | ✅ Runtime reload (removing it outside Development fails closed with 404) |
 | `AllowedIpRanges` | ✅ Runtime reload |
 | `SensitiveHeaders` / `SensitiveBodyKeys` / `SensitiveQueryKeys` | ✅ Runtime reload |
 | `AllowedEnvironments` / `AllowAllEnvironments` | ❌ Startup only |

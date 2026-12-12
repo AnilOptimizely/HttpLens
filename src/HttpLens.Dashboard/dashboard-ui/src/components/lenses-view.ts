@@ -3,6 +3,21 @@ import type { LensInfo } from '../types/traffic.js';
 import type { TrafficApiService } from '../services/traffic-api.service.js';
 
 const TRAFFIC_VIEW = 'traffic';
+const LENS_VIEW_PREFIX = 'lens:';
+
+/**
+ * Builds a unique tab id per contributor. The prefix keeps a packageId such as `traffic` from colliding with
+ * the built-in tab, and a suffix separates contributors that share a packageId.
+ */
+export function lensViewIds(lenses: LensInfo[]): string[] {
+  const seen = new Map<string, number>();
+  return lenses.map(l => {
+    const base = LENS_VIEW_PREFIX + (l.metadata?.packageId ?? '');
+    const count = (seen.get(base) ?? 0) + 1;
+    seen.set(base, count);
+    return count === 1 ? base : `${base}#${count}`;
+  });
+}
 
 /**
  * Renders one generic key-value tab per registered Lens diagnostics contributor
@@ -10,6 +25,7 @@ const TRAFFIC_VIEW = 'traffic';
  */
 export class LensesView {
   private lenses: LensInfo[] = [];
+  private lensIds: string[] = [];
   private currentView = TRAFFIC_VIEW;
 
   constructor(private readonly api: TrafficApiService) {}
@@ -41,10 +57,15 @@ export class LensesView {
       console.error('Lens discovery failed:', err);
       this.lenses = [];
     }
-    if (this.currentView !== TRAFFIC_VIEW && !this.lenses.some(l => l.metadata.packageId === this.currentView)) {
+    this.lensIds = lensViewIds(this.lenses);
+    if (this.currentView !== TRAFFIC_VIEW && !this.lensIds.includes(this.currentView)) {
       this.currentView = TRAFFIC_VIEW;
     }
-    this.render();
+    try {
+      this.render();
+    } catch (err) {
+      console.error('Lens rendering failed:', err);
+    }
   }
 
   private render(): void {
@@ -54,7 +75,7 @@ export class LensesView {
 
     tabs.classList.toggle('hidden', this.lenses.length === 0);
     const tabButtons = [{ id: TRAFFIC_VIEW, label: '📡 HTTP Traffic' }]
-      .concat(this.lenses.map(l => ({ id: l.metadata.packageId, label: l.metadata.displayName })))
+      .concat(this.lenses.map((l, i) => ({ id: this.lensIds[i], label: l.metadata?.displayName || l.metadata?.packageId || 'Lens' })))
       .map(t => `<button class="view-tab-btn${t.id === this.currentView ? ' active' : ''}" data-view="${escapeHtml(t.id)}">${escapeHtml(t.label)}</button>`)
       .join('');
     tabs.innerHTML = tabButtons;
@@ -65,7 +86,7 @@ export class LensesView {
     lensView.classList.toggle('hidden', showTraffic);
 
     if (!showTraffic) {
-      const lens = this.lenses.find(l => l.metadata.packageId === this.currentView);
+      const lens = this.lenses[this.lensIds.indexOf(this.currentView)];
       lensView.innerHTML = lens ? renderLens(lens) : '';
     }
   }
@@ -73,7 +94,7 @@ export class LensesView {
 
 /** Renders a contributor's metadata and latest snapshot as key-value tables. */
 export function renderLens(lens: LensInfo): string {
-  const m = lens.metadata;
+  const m = lens.metadata ?? { packageId: '', displayName: '', description: null, version: null };
   const meta = [
     ['Package', m.packageId],
     ['Version', m.version],
@@ -92,12 +113,12 @@ export function renderLens(lens: LensInfo): string {
     const s = lens.snapshot;
     const rows = Object.entries(s.data ?? {})
       .sort(([a], [b]) => a.localeCompare(b))
-      .map(([k, v]) => `<tr><td>${escapeHtml(k)}</td><td><code>${escapeHtml(v)}</code></td></tr>`)
+      .map(([k, v]) => `<tr><td>${escapeHtml(k)}</td><td><code>${escapeHtml(v == null ? '' : String(v))}</code></td></tr>`)
       .join('');
     body = `
       <table class="timing-table">
         <tr><th>Captured</th><td>${escapeHtml(new Date(s.timestamp).toLocaleString())}</td></tr>
-        <tr><th>Events</th><td>${s.eventCount}</td></tr>
+        <tr><th>Events</th><td>${escapeHtml(String(s.eventCount ?? ''))}</td></tr>
       </table>
       ${rows
         ? `<table class="headers-table"><thead><tr><th>Key</th><th>Value</th></tr></thead><tbody>${rows}</tbody></table>`
@@ -106,7 +127,7 @@ export function renderLens(lens: LensInfo): string {
 
   return `
     <div class="detail-section">
-      <h3>${escapeHtml(m.displayName)} <button id="btn-lens-refresh">⟳ Refresh</button></h3>
+      <h3>${escapeHtml(m.displayName || m.packageId)} <button id="btn-lens-refresh">⟳ Refresh</button></h3>
       <table class="timing-table">${meta}</table>
       ${body}
     </div>`;

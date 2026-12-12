@@ -81,4 +81,21 @@ public class InMemoryTrafficStoreTests
         Assert.NotNull(received);
         Assert.Equal(record.Id, received!.Id);
     }
+
+    [Fact]
+    public void Update_StoredRecord_RaisesOnRecordUpdated_EvictedRecordDoesNot()
+    {
+        var store = Create(max: 1);
+        var updated = new List<Guid>();
+        store.OnRecordUpdated += r => updated.Add(r.Id);
+        var evicted = MakeRecord();
+        store.Add(evicted);
+        var kept = MakeRecord();
+        store.Add(kept);
+
+        store.Update(kept);
+        store.Update(evicted);
+
+        Assert.Equal([kept.Id], updated);
+    }
 }
