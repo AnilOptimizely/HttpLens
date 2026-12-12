@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>HeadlessLens</PackageId>
+    <Title>HeadlessLens</Title>
+    <Description>[Placeholder] Headless CMS integration diagnostics (content delivery API, webhooks, preview, cache invalidation) for ASP.NET Core applications. Part of the Lens family for .NET.</Description>
+  </PropertyGroup>
+</Project>

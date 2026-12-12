@@ -23,6 +23,12 @@ Planned packages include:
 - BlazorLens
 - SignalRLens
 - MigrationLens
+- ErrorLens
+- EndpointLens
+- BindingLens
+- WebPolicyLens
+- AuthLens
+- HeadlessLens
 
 Each package focuses on making one area of runtime behavior visible through lightweight instrumentation and a shared diagnostics dashboard.
 

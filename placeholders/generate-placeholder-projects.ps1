@@ -13,6 +13,12 @@ $packages = @{
   "BlazorLens"    = "Blazor render and component diagnostics for .NET applications."
   "SignalRLens"   = "SignalR connection and message diagnostics for .NET applications."
   "MigrationLens" = "Database migration and schema drift diagnostics for .NET applications."
+  "ErrorLens"     = "Error response diagnostics (exception handler, ProblemDetails, status code) for ASP.NET Core applications."
+  "EndpointLens"  = "Endpoint routing diagnostics: why a request matched or missed an endpoint (404/405/415) and which policies applied, for ASP.NET Core applications."
+  "BindingLens"   = "Model binding and validation diagnostics for ASP.NET Core applications."
+  "WebPolicyLens" = "CORS, forwarded headers, cookie and request-culture policy diagnostics for ASP.NET Core applications."
+  "AuthLens"      = "Authentication scheme and authorization policy diagnostics for ASP.NET Core applications."
+  "HeadlessLens"  = "Headless CMS integration diagnostics (content delivery API, webhooks, preview, cache invalidation) for ASP.NET Core applications."
 }
 
 foreach ($package in $packages.Keys) {

@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>WebPolicyLens</PackageId>
+    <Title>WebPolicyLens</Title>
+    <Description>[Placeholder] CORS, forwarded headers, cookie and request-culture policy diagnostics for ASP.NET Core applications. Part of the Lens family for .NET.</Description>
+  </PropertyGroup>
+</Project>

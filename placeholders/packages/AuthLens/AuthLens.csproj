@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>AuthLens</PackageId>
+    <Title>AuthLens</Title>
+    <Description>[Placeholder] Authentication scheme and authorization policy diagnostics for ASP.NET Core applications. Part of the Lens family for .NET.</Description>
+  </PropertyGroup>
+</Project>

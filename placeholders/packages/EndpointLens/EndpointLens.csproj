@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>EndpointLens</PackageId>
+    <Title>EndpointLens</Title>
+    <Description>[Placeholder] Endpoint routing diagnostics: why a request matched or missed an endpoint (404/405/415) and which policies applied, for ASP.NET Core applications. Part of the Lens family for .NET.</Description>
+  </PropertyGroup>
+</Project>
