@@ -30,11 +30,13 @@ HttpLens is the first package in a broader Lens family for .NET: focused, local-
 
 - **Automatic interception** — captures all `HttpClient` requests/responses via `IHttpClientFactory`
 - **Embedded dashboard** — dark/light theme SPA served at `/_httplens`
-- **Sensitive header masking** — Authorization, Cookie, X-Api-Key and custom headers masked before storage
-- **Request/response body capture** — with configurable size limits and truncation
+- **Safe by default** — captures and serves the dashboard only in `Development` unless you opt in to other environments
+- **Redaction** — sensitive headers, JSON / form body fields (`access_token`, `password`, …) and query parameters (`code`, `api_key`, …) are replaced with `[REDACTED]` before storage
+- **Request/response body capture** — with configurable size limits; streaming (`text/event-stream`) and binary bodies are never buffered
 - **Polly retry detection** — groups retry attempts visually in the dashboard
-- **Export** — one-click copy as cURL or C# `HttpClient` code; download HAR 1.2 files
-- **Correlation** — W3C Trace ID, inbound request path, HttpClient name
+- **Export** — one-click copy as cURL or C# `HttpClient` code; download `.http` files or HAR 1.2
+- **Correlation** — W3C Trace ID, inbound request (`GET /orders/{id}`) that triggered the call (from the hosting `Activity`, or `HttpContext` if you call `AddHttpContextAccessor()`), `IHttpClientFactory` client name
+- **Lens family tab** — other Lens packages (e.g. JwtLens) registered as `ILensDiagnosticsContributor` appear as extra dashboard tabs
 - **Configurable storage** — in-memory ring buffer by default, optional SQLite persistence
 - **Real-time updates** — SignalR live push with automatic polling fallback
 
@@ -62,6 +64,8 @@ app.Run();
 
 Then open **https://localhost:5001/_httplens** in your browser.
 
+> **HttpLens 2.0 is safe by default.** With no configuration it only captures traffic and maps the dashboard when the app runs in the `Development` environment. In any other environment nothing is attached and `/_httplens` returns 404. See [Security](#security) to enable other environments. Upgrading from 1.x? Read the [migration notes](CHANGELOG.md#200--safe-by-default).
+
 ## Configuration
 
 | Option | Default | Description |
@@ -69,7 +73,9 @@ Then open **https://localhost:5001/_httplens** in your browser.
 | `MaxStoredRecords` | `500` | Maximum number of records kept in memory |
 | `MaxBodyCaptureSize` | `64000` | Max characters captured per body |
 | `DashboardPath` | `/_httplens` | URL path for the dashboard |
-| `SensitiveHeaders` | `Authorization`, `Cookie`, `Set-Cookie`, `X-Api-Key` | Headers whose values are masked |
+| `SensitiveHeaders` | `Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`, `X-Api-Key` | Headers whose values are replaced with `[REDACTED]` |
+| `SensitiveBodyKeys` | `access_token`, `refresh_token`, `id_token`, `client_secret`, `password`, … | JSON property / form field names whose values are redacted (case-insensitive) |
+| `SensitiveQueryKeys` | `access_token`, `api_key`, `code`, `client_secret`, `password`, … | Query parameter names whose values are redacted in stored URLs |
 | `CaptureRequestBody` | `true` | Whether to capture request bodies |
 | `CaptureResponseBody` | `true` | Whether to capture response bodies |
 | `EnableSqlitePersistence` | `false` | Use SQLite-backed persistent storage instead of in-memory |
@@ -138,7 +144,13 @@ The embedded dashboard includes a visual filter bar with:
 
 ## Security
 
-By default HttpLens applies **no security** — the dashboard is publicly accessible. This preserves the zero-config developer experience. Each security layer is opt-in.
+Since 2.0, HttpLens is **safe by default**:
+
+- Capture and the dashboard are active only in `Development` unless `AllowedEnvironments` or `AllowAllEnvironments` says otherwise. When no `IHostEnvironment` is registered, nothing is captured unless `AllowAllEnvironments = true`.
+- Outside `Development`, `MapHttpLensDashboard()` throws at startup unless `ApiKey` or `AuthorizationPolicy` is configured.
+- The JSON API accepts the API key only via the `X-HttpLens-Key` header; keys are compared in constant time.
+- Sensitive headers, body fields and query parameters are stored as `[REDACTED]`. URI user-info (`user:pass@`) is replaced with `[REDACTED]`. Credentials are never stored.
+- If a configuration reload removes `ApiKey` outside Development (and no `AuthorizationPolicy` was mapped), the dashboard API returns 404 rather than becoming open.
 
 For a comprehensive security guide, see [Security Documentation](docs/SECURITY.md).
 
@@ -147,20 +159,37 @@ For a comprehensive security guide, see [Security Documentation](docs/SECURITY.m
 | Layer | Option | Default | Behaviour |
 |---|---|---|---|
 | **Master switch** | `IsEnabled` | `true` | When `false`, capture stops and dashboard returns 404 |
-| **Environment guard** | `AllowedEnvironments` | `[]` (all) | Only register services in matching environments |
-| **API key** | `ApiKey` | `null` (off) | Require `X-HttpLens-Key` header or `?key=` query param |
+| **Environment guard** | `AllowedEnvironments` | `[]` (= `Development` only) | Only capture / map the dashboard in matching environments |
+| **Escape hatch** | `AllowAllEnvironments` | `false` | Ignore `AllowedEnvironments` and run everywhere |
+| **API key** | `ApiKey` | `null` (off) | Require the `X-HttpLens-Key` header on the API (the SignalR hub also accepts `?key=`) |
 | **IP allowlist** | `AllowedIpRanges` | `[]` (all) | Restrict by IP address or CIDR range |
 | **Auth policy** | `AuthorizationPolicy` | `null` (off) | Apply any registered ASP.NET Core auth policy |
 
 ### Configuration Examples
 
-**Restrict to development only:**
+**Development only (the default — no configuration needed):**
 
 ```csharp
-// Automatically skips registration in Production
-builder.Services.AddHttpLens(builder.Environment, options =>
+builder.Services.AddHttpLens();
+```
+
+**Enable Staging too (an API key or authorization policy is then required):**
+
+```csharp
+builder.Services.AddHttpLens(options =>
 {
     options.AllowedEnvironments.AddRange(["Development", "Staging"]);
+    options.ApiKey = builder.Configuration["HttpLens:ApiKey"];
+});
+```
+
+**Run in every environment (escape hatch):**
+
+```csharp
+builder.Services.AddHttpLens(options =>
+{
+    options.AllowAllEnvironments = true;
+    options.AuthorizationPolicy = "HttpLensAdmins";
 });
 ```
 
@@ -173,7 +202,7 @@ builder.Services.AddHttpLens(options =>
 });
 ```
 
-Then access the dashboard at `/_httplens?key=my-secret-key`. The key is stored in `sessionStorage` so subsequent API calls include it automatically via the `X-HttpLens-Key` header.
+Then open the dashboard at `/_httplens?key=my-secret-key`. The SPA moves the key into `sessionStorage`, removes it from the address bar and sends it on every API call via the `X-HttpLens-Key` header. Passing `?key=` directly to the JSON API is rejected.
 
 **Restrict by IP:**
 
@@ -184,14 +213,14 @@ builder.Services.AddHttpLens(options =>
 });
 ```
 
-**Disable in production via `appsettings.json`:**
+**Toggle at runtime via `appsettings.json`** (production is already off by default):
 
 `appsettings.Development.json`:
 ```json
 { "HttpLens": { "IsEnabled": true } }
 ```
 
-`appsettings.Production.json`:
+`appsettings.Staging.json`:
 ```json
 { "HttpLens": { "IsEnabled": false } }
 ```
@@ -208,13 +237,13 @@ builder.Services.AddHttpLens(options =>
 ```csharp
 builder.Services.AddHttpLens(builder.Environment, options =>
 {
-    builder.Configuration.GetSection("HttpLens").Bind(options);
-
-    // Override: force-disable in production regardless of config
-    if (builder.Environment.IsProduction())
-        options.IsEnabled = false;
+    builder.Configuration.GetSection("HttpLens").Bind(options); // includes HttpLens:ApiKey
+    options.AllowedEnvironments.AddRange(["Development", "Staging"]);
+    // Outside Development, ApiKey or AuthorizationPolicy is required or MapHttpLensDashboard() throws
 });
 ```
+
+> The `IHostEnvironment` overload decides whether to register anything using only what the `configure` callback sets, so bind configuration **inside** the callback as shown.
 
 ### Middleware Order
 
@@ -222,13 +251,13 @@ Security checks are applied automatically inside `MapHttpLensDashboard()` in thi
 
 1. **EnabledGuard** — returns 404 if `IsEnabled = false`
 2. **IpAllowlist** — returns 403 if client IP is not in `AllowedIpRanges`
-3. **ApiKey** — returns 401 if `X-HttpLens-Key` / `?key=` is missing or wrong
+3. **ApiKey** — returns 401 if the `X-HttpLens-Key` header (or `?key=` on the SignalR hub only) is missing or wrong
 4. **Authorization policy** — evaluated by ASP.NET Core auth middleware
 5. Endpoint handler
 
 No `UseMiddleware` calls are needed in your `Program.cs`.
 
-> **Note:** `MapHttpLensDashboard()` automatically applies all security checks (enabled guard, IP allowlist, API key, and authorization policy) to both the SPA and API routes. If you call `MapHttpLensApi()` directly, only the `authorizationPolicy` parameter (if provided) is applied — IP allowlist and API key checks are skipped.
+> **Note:** `MapHttpLensDashboard()` applies the enabled guard, IP allowlist, API key and authorization policy to the API and hub. The static SPA shell (HTML/JS only, no traffic data) is served without an API key so the browser can load it and prompt for one; the enabled guard, IP allowlist and authorization policy still apply to it. The path defaults to `HttpLensOptions.DashboardPath`. If you call `MapHttpLensApi()` directly, only the `authorizationPolicy` parameter (if provided) is applied — IP allowlist and API key checks are skipped.
 
 ## Polly Retry Detection
 
@@ -249,7 +278,38 @@ Retried requests are grouped visually — the first attempt appears as a normal 
 
 - **cURL** — Click "📋 Copy" on the Export tab to copy a ready-to-paste cURL command
 - **C#** — Copy a complete `HttpClient` / `HttpRequestMessage` code snippet
+- **.http** — Download a `.http` file for the Visual Studio / Rider / VS Code REST Client editors (redacted values stay redacted; there is no live replay)
 - **HAR** — Click "📦 HAR" to download all filtered traffic as a HAR 1.2 file (importable in Chrome DevTools)
+
+## Lens Family Integration
+
+Any package that registers `Lens.Abstractions.ILensDiagnosticsContributor` (from the `HttpLens.Abstractions` NuGet package) in DI is discovered by the dashboard:
+
+```csharp
+builder.Services.AddSingleton<ILensDiagnosticsContributor, MyLensContributor>();
+```
+
+`GET {DashboardPath}/api/lenses` returns one entry per contributor, and the SPA renders each as a key-value tab next to **HTTP Traffic**:
+
+```json
+[
+  {
+    "metadata": { "packageId": "JwtLens", "displayName": "JWT Lens", "description": "…", "version": "0.2.0" },
+    "snapshot": { "packageId": "JwtLens", "timestamp": "2025-06-01T12:00:00+00:00", "data": { "tokensValidated": "3" }, "eventCount": 3 },
+    "error": null
+  }
+]
+```
+
+`snapshot` is `null` when the contributor has nothing yet. If `GetLatestSnapshot()` throws, `snapshot` is `null` and `error` holds the exception type name (never the message). This shape is a stable contract for Lens packages.
+
+## Benchmarks
+
+`benchmarks/HttpLens.Benchmarks` measures handler overhead with capture disabled, enabled without bodies and enabled with bodies:
+
+```shell
+dotnet run -c Release --project benchmarks/HttpLens.Benchmarks
+```
 
 ## Dark / Light Theme
 
@@ -266,7 +326,9 @@ Toggle between dark and light themes using the 🌙/☀️ button in the header.
 | `GET /_httplens/api/traffic/retrygroup/{groupId}` | Get all attempts in a retry group |
 | `GET /_httplens/api/traffic/{id}/export/curl` | Export as cURL |
 | `GET /_httplens/api/traffic/{id}/export/csharp` | Export as C# code |
+| `GET /_httplens/api/traffic/{id}/export/http` | Export as a `.http` file |
 | `GET /_httplens/api/traffic/export/har?ids=...` | Export as HAR 1.2 |
+| `GET /_httplens/api/lenses` | Diagnostics snapshots from registered Lens packages |
 | `POST /_httplens/hub/negotiate` | SignalR negotiate endpoint for live traffic updates |
 
 ## License

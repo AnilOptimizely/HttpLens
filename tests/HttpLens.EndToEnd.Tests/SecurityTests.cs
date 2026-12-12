@@ -110,7 +110,7 @@ public class SecurityTests
         using var host = await CreateHost(o => o.ApiKey = TestApiKey).StartAsync();
         var client = host.GetTestClient();
 
-        var response = await client.GetAsync(BasePath);
+        var response = await client.GetAsync($"{BasePath}/api/traffic");
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
 
         var body = await response.Content.ReadAsStringAsync();
@@ -125,7 +125,7 @@ public class SecurityTests
         using var host = await CreateHost(o => o.ApiKey = TestApiKey).StartAsync();
         var client = host.GetTestClient();
 
-        var request = new HttpRequestMessage(HttpMethod.Get, BasePath);
+        var request = new HttpRequestMessage(HttpMethod.Get, $"{BasePath}/api/traffic");
         request.Headers.Add("X-HttpLens-Key", "wrong-key");
 
         var response = await client.SendAsync(request);
@@ -262,19 +262,19 @@ public class SecurityTests
     }
 
     [Fact]
-    public async Task AllowedEnvironments_Empty_ServicesAlwaysRegistered()
+    public async Task AllowedEnvironments_Empty_ProductionNotRegistered()
     {
         var builder = new HostBuilder()
             .UseEnvironment("Production")
             .ConfigureServices(services =>
             {
                 var env = new TestHostEnvironment("Production");
-                services.AddHttpLens(env); // no AllowedEnvironments restriction
+                services.AddHttpLens(env); // empty AllowedEnvironments = Development only (2.0 safe default)
             });
 
         using var host = await builder.StartAsync();
         var store = host.Services.GetService<ITrafficStore>();
-        Assert.NotNull(store);
+        Assert.Null(store);
 
         await host.StopAsync();
     }

@@ -26,6 +26,7 @@ public class DashboardApiRegressionTests : IAsyncLifetime
             .ConfigureWebHost(web =>
             {
                 web.UseTestServer(o => o.AllowSynchronousIO = true);
+                web.UseEnvironment("Development");
                 web.ConfigureServices(services =>
                 {
                     services.AddHttpLens();

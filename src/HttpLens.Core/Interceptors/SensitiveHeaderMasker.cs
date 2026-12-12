@@ -1,10 +1,10 @@
+using Lens.Abstractions;
+
 namespace HttpLens.Core.Interceptors;
 
-/// <summary>Masks values of sensitive headers before storing traffic records.</summary>
+/// <summary>Replaces values of sensitive headers with <c>[REDACTED]</c> before storing traffic records.</summary>
 public static class SensitiveHeaderMasker
 {
-    private const string MaskChars = "••••••••";
-
     /// <summary>
     /// Returns a new dictionary where values of sensitive headers are masked.
     /// </summary>
@@ -20,7 +20,7 @@ public static class SensitiveHeaderMasker
         {
             if (sensitiveHeaderNames.Contains(name))
             {
-                result[name] = [.. values.Select(MaskValue)];
+                result[name] = Redacted(values.Length);
             }
             else
             {
@@ -31,11 +31,10 @@ public static class SensitiveHeaderMasker
         return result;
     }
 
-    private static string MaskValue(string value)
+    private static string[] Redacted(int count)
     {
-        if (value.Length <= 8)
-            return MaskChars;
-
-        return value[..4] + MaskChars + value[^4..];
+        var masked = new string[count];
+        Array.Fill(masked, DefaultRedactor.RedactedPlaceholder);
+        return masked;
     }
 }

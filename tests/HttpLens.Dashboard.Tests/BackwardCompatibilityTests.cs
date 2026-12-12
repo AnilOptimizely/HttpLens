@@ -1,4 +1,4 @@
-﻿using HttpLens.Core.Configuration;
+using HttpLens.Core.Configuration;
 using HttpLens.Core.Models;
 using HttpLens.Core.Storage;
 using HttpLens.Dashboard.Tests.Helpers;
@@ -112,8 +112,8 @@ public class BackwardCompatibilityTests
         });
         var client = host.GetTestClient();
 
-        // No key → blocked
-        var response = await client.GetAsync("/_httplens");
+        // No key → API blocked (the static SPA shell is served without a key in 2.0)
+        var response = await client.GetAsync("/_httplens/api/traffic");
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 

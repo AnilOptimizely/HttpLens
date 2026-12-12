@@ -111,6 +111,31 @@ button.danger:hover { background: var(--accent); }
 
 .detail-pane.hidden { display: none; }
 
+/* ─── Lens family tabs ───────────────────────────────────────────────────── */
+.view-tabs {
+  display: flex;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg2);
+  flex-shrink: 0;
+}
+.view-tab-btn {
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  color: var(--text-muted);
+  padding: 0.6rem 1rem;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.view-tab-btn:hover { color: var(--text); background: none; }
+.view-tab-btn.active { color: var(--text); border-bottom-color: var(--accent); }
+.lens-view { flex: 1; overflow-y: auto; }
+.view-tabs.hidden,
+.lens-view.hidden,
+.filter-bar.hidden,
+.main-layout.hidden { display: none; }
+
 /* ─── Table ──────────────────────────────────────────────────────────────── */
 table {
   width: 100%;

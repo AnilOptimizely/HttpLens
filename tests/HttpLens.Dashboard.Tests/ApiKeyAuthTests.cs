@@ -18,15 +18,15 @@ public class ApiKeyAuthTests
 {
     private const string TestApiKey = "test-secret-key-2026";
 
-    /// <summary>Test: Dashboard with no key → 401.</summary>
+    /// <summary>Test: SPA shell is static and contains no data, so it is served without a key (the API is still gated).</summary>
     [Fact]
-    public async Task Dashboard_NoKey_Returns401()
+    public async Task Dashboard_NoKey_ShellServedButApiRequiresKey()
     {
         using var host = await CreateHostHelper.CreateHostWithApiKey(TestApiKey);
         var client = host.GetTestClient();
 
-        var response = await client.GetAsync("/_httplens");
-        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/_httplens")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/_httplens/api/traffic")).StatusCode);
     }
 
     /// <summary>Test: Dashboard with correct key in query → 200.</summary>
@@ -40,15 +40,18 @@ public class ApiKeyAuthTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
-    /// <summary>Test: Dashboard with wrong key → 401.</summary>
+    /// <summary>Test: Dashboard shell with a wrong ?key= is still served; the SPA's API calls will fail with 401.</summary>
     [Fact]
-    public async Task Dashboard_WrongKey_Returns401()
+    public async Task Dashboard_WrongKey_ShellServedButApiRejectsKey()
     {
         using var host = await CreateHostHelper.CreateHostWithApiKey(TestApiKey);
         var client = host.GetTestClient();
 
-        var response = await client.GetAsync("/_httplens?key=wrong-key");
-        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/_httplens?key=wrong-key")).StatusCode);
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/_httplens/api/traffic");
+        request.Headers.Add("X-HttpLens-Key", "wrong-key");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.SendAsync(request)).StatusCode);
     }
 
     /// <summary>Test: API with correct X-HttpLens-Key header → 200.</summary>
@@ -136,15 +139,15 @@ public class ApiKeyAuthTests
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
-    /// <summary>Test: API with correct ?key= → 200.</summary>
+    /// <summary>Test (A5): the REST API no longer accepts the key via ?key= — it would leak into logs and history.</summary>
     [Fact]
-    public async Task Api_CorrectQueryKey_Returns200()
+    public async Task Api_CorrectQueryKey_Returns401()
     {
         using var host = await CreateHostHelper.CreateHostWithApiKey(TestApiKey);
         var client = host.GetTestClient();
 
         var response = await client.GetAsync($"/_httplens/api/traffic?key={TestApiKey}");
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
     /// <summary>Test: API with wrong ?key= → 401.</summary>

@@ -1,4 +1,4 @@
-﻿using HttpLens.Core.Extensions;
+using HttpLens.Core.Extensions;
 using HttpLens.Core.Interceptors;
 using HttpLens.Core.Storage;
 using HttpLens.Dashboard.Tests.Helpers;
@@ -86,22 +86,44 @@ public class AllowedEnvironmentsTests
         Assert.Null(handler);
     }
 
-    /// <summary>Test: Empty allowlist → services registered in any environment.</summary>
+    /// <summary>Test: Empty allowlist → services not registered outside Development (2.0 safe default).</summary>
     [Theory]
-    [InlineData("Development")]
     [InlineData("Staging")]
     [InlineData("Production")]
     [InlineData("CustomEnv")]
-    public void AddHttpLens_EmptyAllowedEnvironments_RegistersInAnyEnvironment(string envName)
+    public void AddHttpLens_EmptyAllowedEnvironments_DoesNotRegisterOutsideDevelopment(string envName)
     {
         var services = new ServiceCollection();
         var env = CreateEnvironment(envName);
 
-        services.AddHttpLens(env); // no configure callback — default empty AllowedEnvironments
+        services.AddHttpLens(env); // no configure callback — default empty AllowedEnvironments = Development only
 
         var provider = services.BuildServiceProvider();
-        var store = provider.GetService<ITrafficStore>();
-        Assert.NotNull(store);
+        Assert.Null(provider.GetService<ITrafficStore>());
+    }
+
+    /// <summary>Test: Empty AllowedEnvironments defaults to Development.</summary>
+    [Fact]
+    public void AddHttpLens_EmptyAllowedEnvironments_RegistersInDevelopment()
+    {
+        var services = new ServiceCollection();
+
+        services.AddHttpLens(CreateEnvironment("Development"));
+
+        Assert.NotNull(services.BuildServiceProvider().GetService<ITrafficStore>());
+    }
+
+    /// <summary>Test: AllowAllEnvironments is the explicit escape hatch.</summary>
+    [Theory]
+    [InlineData("Production")]
+    [InlineData("Staging")]
+    public void AddHttpLens_AllowAllEnvironments_RegistersInAnyEnvironment(string envName)
+    {
+        var services = new ServiceCollection();
+
+        services.AddHttpLens(CreateEnvironment(envName), opts => opts.AllowAllEnvironments = true);
+
+        Assert.NotNull(services.BuildServiceProvider().GetService<ITrafficStore>());
     }
 
     /// <summary>Test: Multiple environments — "Development" matches.</summary>
@@ -215,19 +237,19 @@ public class AllowedEnvironmentsTests
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
-    /// <summary>Test: Empty AllowedEnvironments in Production → dashboard works.</summary>
+    /// <summary>Test (A1 acceptance): empty AllowedEnvironments in Production → dashboard is not mapped (404).</summary>
     [Fact]
-    public async Task Integration_EmptyAllowedEnvironments_DashboardWorksEverywhere()
+    public async Task Integration_EmptyAllowedEnvironments_ProductionDashboardReturns404()
     {
         using var host = await CreateHostHelper.CreateIntegrationHost("Production", [],
             mapDashboard: true);
         var client = host.GetTestClient();
 
-        var response = await client.GetAsync("/_httplens/api/traffic");
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/_httplens/api/traffic")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/_httplens")).StatusCode);
     }
 
-    /// <summary>Test: AddHttpLens() without environment parameter always registers.</summary>
+    /// <summary>Test: AddHttpLens() without environment parameter registers services; capture is gated at runtime.</summary>
     [Fact]
     public void AddHttpLens_WithoutEnvironment_AlwaysRegisters()
     {
@@ -239,7 +261,7 @@ public class AllowedEnvironmentsTests
             opts.AllowedEnvironments = ["Development"];
         });
 
-        // AllowedEnvironments is set but not checked by this overload
+        // Services are registered; whether the handler attaches is decided per client from IHostEnvironment.
         var provider = services.BuildServiceProvider();
         Assert.NotNull(provider.GetService<ITrafficStore>());
     }

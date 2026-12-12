@@ -1,4 +1,4 @@
-﻿using HttpLens.Core.Configuration;
+using HttpLens.Core.Configuration;
 using HttpLens.Core.Extensions;
 using HttpLens.Core.Storage;
 using HttpLens.Dashboard.Extensions;
@@ -286,16 +286,16 @@ public class EdgeCaseAndNegativeTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
-    /// <summary>1000-char API key works with query parameter.</summary>
+    /// <summary>A5: the REST API ignores ?key= even when it is correct.</summary>
     [Fact]
-    public async Task ApiKey_VeryLong_WorksWithQueryParam()
+    public async Task ApiKey_VeryLong_QueryParamRejectedByApi()
     {
         var longKey = new string('B', 1000) + "secret";
         using var host = await CreateHostHelper.CreateHostApiKey(apiKey: longKey);
         var client = host.GetTestClient();
 
         var response = await client.GetAsync($"/_httplens/api/traffic?key={Uri.EscapeDataString(longKey)}");
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
     /// <summary>Long key — wrong key still rejected.</summary>
@@ -354,6 +354,7 @@ public class EdgeCaseAndNegativeTests
                 .ConfigureWebHost(web =>
                 {
                     web.UseTestServer();
+                    web.UseEnvironment("Development");
                     web.ConfigureServices(services =>
                     {
                         services.Configure<HttpLensOptions>(opts =>

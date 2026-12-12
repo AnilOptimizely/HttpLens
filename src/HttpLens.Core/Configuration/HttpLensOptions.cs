@@ -12,13 +12,54 @@ public sealed class HttpLensOptions
     /// <summary>URL path where the dashboard UI is served. Default: "/_httplens".</summary>
     public string DashboardPath { get; set; } = "/_httplens";
 
-    /// <summary>Headers whose values will be masked in captured traffic. Not implemented in v0.1.</summary>
+    /// <summary>
+    /// Headers whose values are replaced with <c>[REDACTED]</c> before traffic is stored.
+    /// Matching is case-insensitive.
+    /// </summary>
     public HashSet<string> SensitiveHeaders { get; set; } = new(StringComparer.OrdinalIgnoreCase)
     {
         "Authorization",
+        "Proxy-Authorization",
         "Cookie",
         "Set-Cookie",
         "X-Api-Key"
+    };
+
+    /// <summary>
+    /// Property names whose values are replaced with <c>[REDACTED]</c> in captured JSON and
+    /// <c>application/x-www-form-urlencoded</c> request/response bodies. Matching is case-insensitive.
+    /// </summary>
+    public HashSet<string> SensitiveBodyKeys { get; set; } = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "access_token",
+        "refresh_token",
+        "id_token",
+        "client_secret",
+        "client_assertion",
+        "password",
+        "secret",
+        "api_key",
+        "apikey"
+    };
+
+    /// <summary>
+    /// Query-string parameter names whose values are replaced with <c>[REDACTED]</c> in captured
+    /// request URIs. Matching is case-insensitive.
+    /// </summary>
+    public HashSet<string> SensitiveQueryKeys { get; set; } = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "access_token",
+        "refresh_token",
+        "id_token",
+        "token",
+        "code",
+        "client_secret",
+        "password",
+        "api_key",
+        "apikey",
+        "key",
+        "sig",
+        "signature"
     };
 
     /// <summary>Whether to capture request bodies. Default: true.</summary>
@@ -39,18 +80,30 @@ public sealed class HttpLensOptions
     public bool IsEnabled { get; set; } = true;
 
     /// <summary>
-    /// Environments where HttpLens is allowed to run.
-    /// If non-empty, HttpLens will only activate when the current hosting environment
-    /// matches one of these values (case-insensitive).
-    /// When empty (default), HttpLens runs in all environments.
+    /// Environments where HttpLens is allowed to run (case-insensitive).
+    /// When empty (default), <see cref="Lens.Abstractions.EnvironmentGuard.DefaultAllowedEnvironments"/>
+    /// is used, i.e. HttpLens only runs in <c>Development</c>.
+    /// Outside the allowed environments no handler is attached and the dashboard is not mapped.
     /// Example: ["Development", "Staging"]
     /// </summary>
     public List<string> AllowedEnvironments { get; set; } = [];
 
-    /// <summary>   
-    /// API key required to access the dashboard and API endpoints.
-    /// When null or empty, no API key authentication is required (development mode).
-    /// The key can be provided via the X-HttpLens-Key request header or ?key= query parameter.
+    /// <summary>
+    /// Explicit escape hatch that lets HttpLens run in every environment, ignoring
+    /// <see cref="AllowedEnvironments"/>. Default: <see langword="false"/>.
+    /// Outside <c>Development</c> the dashboard still requires <see cref="ApiKey"/> or
+    /// <see cref="AuthorizationPolicy"/>.
+    /// </summary>
+    public bool AllowAllEnvironments { get; set; }
+
+    /// <summary>
+    /// API key required to access the dashboard API and SignalR hub.
+    /// When null or empty, no API key authentication is required.
+    /// REST API calls must send the key in the <c>X-HttpLens-Key</c> header. The SignalR hub also
+    /// accepts <c>?key=</c> because browsers cannot set headers on WebSocket connections.
+    /// The dashboard page itself contains no traffic data and does not require the key; open it as
+    /// <c>/_httplens?key=...</c> and the UI stores the key and removes it from the address bar.
+    /// Outside <c>Development</c>, either this or <see cref="AuthorizationPolicy"/> must be set.
     /// </summary>
     public string? ApiKey { get; set; }
 

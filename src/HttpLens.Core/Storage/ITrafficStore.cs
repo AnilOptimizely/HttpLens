@@ -14,6 +14,25 @@ public interface ITrafficStore
     /// <summary>Append a record. Implementations must be thread-safe.</summary>
     void Add(HttpTrafficRecord record);
 
+    /// <summary>
+    /// Fired after a stored record changes, for example when a streamed body finishes being captured after the
+    /// record was added. Implementations that do not support updates never raise it.
+    /// </summary>
+    event Action<HttpTrafficRecord>? OnRecordUpdated
+    {
+        add { }
+        remove { }
+    }
+
+    /// <summary>
+    /// Persists changes to a record that was previously passed to <see cref="Add"/> (currently its request and
+    /// response bodies) and raises <see cref="OnRecordUpdated"/>. Records that were already evicted or cleared
+    /// are ignored. The default implementation does nothing.
+    /// </summary>
+    void Update(HttpTrafficRecord record)
+    {
+    }
+
     /// <summary>Returns a snapshot of all records in insertion order.</summary>
     IReadOnlyList<HttpTrafficRecord> GetAll();
 

@@ -22,3 +22,6 @@ placeholders/artifacts/
 placeholders/packages/**/bin/
 placeholders/packages/**/obj/
 placeholders/packages/**/*.csproj.lscache
+
+# BenchmarkDotNet
+BenchmarkDotNet.Artifacts/

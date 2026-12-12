@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using HttpLens.Core.Configuration;
 using HttpLens.Core.Models;
+using HttpLens.Core.Redaction;
 using HttpLens.Core.Storage;
 using Microsoft.Extensions.Options;
 
@@ -16,6 +17,14 @@ public sealed class HttpLensDelegatingHandler(ITrafficStore store, IOptionsMonit
 {
     private readonly ITrafficStore _store = store;
     private readonly IOptionsMonitor<HttpLensOptions> _optionsMonitor = optionsMonitor;
+
+    /// <summary>
+    /// The <c>IHttpClientFactory</c> client name recorded on captured traffic. Set automatically when the
+    /// handler is attached by <c>AddHttpLens</c>; defaults to <c>(unnamed)</c>.
+    /// </summary>
+    public string ClientName { get; set; } = "(unnamed)";
+
+    internal InboundRequestPathResolver? InboundRequestPathResolver { get; set; }
 
     /// <inheritdoc />
     protected override async Task<HttpResponseMessage> SendAsync(
@@ -33,11 +42,19 @@ public sealed class HttpLensDelegatingHandler(ITrafficStore store, IOptionsMonit
         if (!UrlPatternMatcher.ShouldCapture(requestUri, options.ExcludeUrlPatterns, options.IncludeUrlPatterns))
             return await base.SendAsync(request, cancellationToken);
 
+        var bodyRedactor = TrafficRedactor.ForBody(options);
+        var recordSync = new object();
+        var recordAdded = false;
+
         var record = new HttpTrafficRecord
         {
             Timestamp = DateTimeOffset.UtcNow,
+            HttpClientName = ClientName,
             RequestMethod = request.Method.Method,
-            RequestUri = requestUri,
+            RequestUri = TrafficRedactor.RedactUri(requestUri, TrafficRedactor.ForQuery(options)),
+            InboundRequestPath = InboundRequestPathResolver is { } resolver
+                ? resolver.Resolve()
+                : Interceptors.InboundRequestPathResolver.FromActivity(Activity.Current),
             TraceId = Activity.Current?.TraceId.ToString(),
             ParentSpanId = Activity.Current?.SpanId.ToString(),
             // Capture request
@@ -45,12 +62,43 @@ public sealed class HttpLensDelegatingHandler(ITrafficStore store, IOptionsMonit
             RequestContentType = request.Content?.Headers.ContentType?.ToString()
         };
 
+        void CompleteDeferred(Action<HttpTrafficRecord> apply)
+        {
+            bool update;
+            lock (recordSync)
+            {
+                apply(record);
+                update = recordAdded;
+            }
+
+            if (update)
+            {
+                try
+                {
+                    _store.Update(record);
+                }
+                catch
+                {
+                    // Best-effort: a failing store must not break the application's read of the body.
+                }
+            }
+        }
+
         if (options.CaptureRequestBody)
         {
-            var (body, size) = await BodyCapture.CaptureAsync(
-                request.Content, options.MaxBodyCaptureSize, cancellationToken);
-            record.RequestBody = body;
-            record.RequestBodySizeBytes = size;
+            var contentType = record.RequestContentType;
+            var captured = await BodyCapture.CaptureRequestAsync(
+                request,
+                options.MaxBodyCaptureSize,
+                text => TrafficRedactor.RedactBody(text, contentType, bodyRedactor),
+                result => CompleteDeferred(r =>
+                {
+                    r.RequestBody = result.Body;
+                    r.RequestBodySizeBytes = result.SizeBytes;
+                }),
+                cancellationToken);
+            record.RequestBody = captured.Body;
+            record.RequestBodySizeBytes = captured.SizeBytes;
         }
 
         var stopwatch = Stopwatch.StartNew();
@@ -73,10 +121,19 @@ public sealed class HttpLensDelegatingHandler(ITrafficStore store, IOptionsMonit
 
             if (options.CaptureResponseBody)
             {
-                var (body, size) = await BodyCapture.CaptureAsync(
-                    response.Content, options.MaxBodyCaptureSize, cancellationToken);
-                record.ResponseBody = body;
-                record.ResponseBodySizeBytes = size;
+                var contentType = record.ResponseContentType;
+                var captured = await BodyCapture.CaptureResponseAsync(
+                    response,
+                    options.MaxBodyCaptureSize,
+                    text => TrafficRedactor.RedactBody(text, contentType, bodyRedactor),
+                    result => CompleteDeferred(r =>
+                    {
+                        r.ResponseBody = result.Body;
+                        r.ResponseBodySizeBytes = result.SizeBytes;
+                    }),
+                    cancellationToken);
+                record.ResponseBody = captured.Body;
+                record.ResponseBodySizeBytes = captured.SizeBytes;
             }
 
             return response;
@@ -102,7 +159,11 @@ public sealed class HttpLensDelegatingHandler(ITrafficStore store, IOptionsMonit
             record.RequestHeaders = SensitiveHeaderMasker.Mask(record.RequestHeaders, options.SensitiveHeaders);
             record.ResponseHeaders = SensitiveHeaderMasker.Mask(record.ResponseHeaders, options.SensitiveHeaders);
 
-            _store.Add(record);
+            lock (recordSync)
+            {
+                _store.Add(record);
+                recordAdded = true;
+            }
         }
     }
 }

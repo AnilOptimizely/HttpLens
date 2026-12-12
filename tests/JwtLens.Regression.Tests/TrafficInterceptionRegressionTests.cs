@@ -27,6 +27,7 @@ public class TrafficInterceptionRegressionTests : IAsyncLifetime
             .ConfigureWebHost(web =>
             {
                 web.UseTestServer(o => o.AllowSynchronousIO = true);
+                web.UseEnvironment("Development");
                 web.ConfigureServices(services =>
                 {
                     services.AddHttpLens();
@@ -149,7 +150,7 @@ public class TrafficInterceptionRegressionTests : IAsyncLifetime
         Assert.True(record.RequestHeaders.ContainsKey("Authorization"));
         var maskedValue = record.RequestHeaders["Authorization"].First();
         Assert.DoesNotContain("secret-token-12345", maskedValue);
-        Assert.Contains("••••••••", maskedValue);
+        Assert.Equal("[REDACTED]", maskedValue);
     }
 
     [Fact]
@@ -176,6 +177,7 @@ public class TrafficInterceptionRegressionTests : IAsyncLifetime
             .ConfigureWebHost(web =>
             {
                 web.UseTestServer(o => o.AllowSynchronousIO = true);
+                web.UseEnvironment("Development");
                 web.ConfigureServices(services =>
                 {
                     services.AddHttpLens(o => o.IsEnabled = false);
