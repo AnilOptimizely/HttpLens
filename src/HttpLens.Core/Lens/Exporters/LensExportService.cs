@@ -44,6 +44,11 @@ internal sealed class LensExportService : BackgroundService
         _recorder.EntryRecorded -= Enqueue;
         _queue.Writer.TryComplete();
         await base.StopAsync(cancellationToken);
+
+        // On .NET 10+ ExecuteAsync is started via Task.Run with the stopping token, so a stop that
+        // arrives before it is scheduled cancels it without running; drain here so nothing queued is lost.
+        if (_exporters.Length > 0 && (ExecuteTask is null || ExecuteTask.IsCanceled))
+            await DrainAsync(new List<LensEntry>(MaxBatchSize));
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
