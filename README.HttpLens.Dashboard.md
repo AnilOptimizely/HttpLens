@@ -237,9 +237,8 @@ public class MyTests : IClassFixture<WebApplicationFactory<Program>>
 
 | Framework | Supported |
 |---|---|
-| .NET 8 | ✅ |
-| .NET 9 | ✅ |
 | .NET 10 | ✅ |
+| .NET 11 | ✅ |
 
 ## License
 

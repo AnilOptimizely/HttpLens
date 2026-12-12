@@ -6,6 +6,7 @@ HttpLens 2.0 changes several defaults so that installing the package can never l
 
 ### Breaking changes
 
+- **Targets .NET 10 and .NET 11 only.** All packages (`HttpLens`, `HttpLens.Core`, `HttpLens.Dashboard`, `HttpLens.Abstractions`) now target `net10.0;net11.0`. `net8.0` and `net9.0` were dropped because .NET 8 and .NET 9 reached end of support on 2026-11-10. Stay on HttpLens 1.x if you cannot upgrade. Microsoft.Extensions.* / Microsoft.Data.Sqlite dependencies now require 10.0.x or later.
 - **Development only by default.** An empty `AllowedEnvironments` now means `["Development"]` (via `EnvironmentGuard.DefaultAllowedEnvironments`), in both `AddHttpLens` overloads. In any other environment no capture handler is attached, the diagnostic interceptor does not start, and `MapHttpLensDashboard()` maps no routes (404). If no `IHostEnvironment` is registered, capture is off.
 - **No unauthenticated dashboard outside Development.** `MapHttpLensDashboard()` throws `InvalidOperationException` at startup when the dashboard is allowed in a non-Development environment without `ApiKey` or `AuthorizationPolicy`.
 - **API key via header only.** The JSON API accepts the key only in the `X-HttpLens-Key` header; `?key=` is rejected with 401. The SignalR hub still accepts `?key=` because browsers cannot set headers on WebSocket/SSE connections. The static SPA shell is served without a key. The SPA removes `?key=` from the address bar after reading it.
@@ -26,7 +27,7 @@ HttpLens 2.0 changes several defaults so that installing the package can never l
 - Lens family integration: `GET {DashboardPath}/api/lenses` lists every registered `ILensDiagnosticsContributor`, and the dashboard renders a generic key/value tab for each one. A contributor that throws is reported with its exception type name (never the message).
 - `HttpLens.Core` now references `HttpLens.Abstractions`.
 - `benchmarks/HttpLens.Benchmarks` — BenchmarkDotNet project measuring handler overhead (disabled / enabled without bodies / enabled with bodies).
-- `global.json` (.NET 10 SDK, `rollForward: latestFeature`).
+- `global.json` (.NET 11 SDK band `11.0.100`, `rollForward: latestFeature`).
 
 ### Changed
 
@@ -37,7 +38,7 @@ HttpLens 2.0 changes several defaults so that installing the package can never l
 - JSON body redaction preserves the original formatting (only redacted values change). Redactors are cached instead of allocated per request.
 - `.http` exports flag requests that contain `{{`, which REST Client would treat as a variable.
 - Dashboard: lens tab ids are namespaced (`lens:{packageId}`) so a contributor cannot collide with built-in tabs, null values from contributors render as empty, and `.http` export failures are shown to the user.
-- CI and release workflows install the .NET 8, 9 and 10 SDKs so every target framework is built and tested.
+- CI and release workflows install the .NET 10 and 11 SDKs so every target framework is built and tested.
 - Fixed the stale `SensitiveHeaders` XML documentation ("Not implemented in v0.1").
 
 ### Removed

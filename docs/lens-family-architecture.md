@@ -204,7 +204,7 @@ When creating a new Lens package (e.g., `JwtLens`):
 6. **Default to safe**: development-only, redaction-on, no-throw.
 7. **Add tests** at `tests/{PackageName}.Tests/`.
 8. **Update** the solution file to include the new projects.
-9. **Target** `net8.0;net9.0;net10.0` for multi-TFM support.
+9. **Target** `net10.0;net11.0` for multi-TFM support.
 10. **Use** central package management (`Directory.Packages.props`).
 
 ## Follow-up tasks before JwtLens v0.1
