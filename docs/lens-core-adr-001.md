@@ -49,7 +49,7 @@ HttpLens (meta)
 - the trace ID becomes the correlation ID
 - 5xx responses or exceptions are recorded as Error, 4xx as Warning
 
-Rehosting the SPA under `/lens/http` isn't possible because its `index.html` hardcodes `/_httplens`. Instead, the HTTP tab embeds `HttpLensOptions.DashboardPath` in an iframe. `MapLens()` maps that dashboard automatically if `MapHttpLensDashboard()` wasn't called. When mapped this way, it is also protected by the Lens checks (API key, IPs, policy), so `/lens` security can't be bypassed through the HTTP tab. A per-application guard stops it being mapped twice.
+Rehosting the SPA under `/lens/http` isn't possible because its `index.html` hardcodes `/_httplens`. Instead, the HTTP tab embeds `HttpLensOptions.DashboardPath` in an iframe. `MapLens()` maps that dashboard automatically if `MapHttpLensDashboard()` wasn't called. When mapped this way, it is also protected by the Lens checks (API key, IPs, policy), so `/lens` security can't be bypassed through the HTTP tab. Since 2.0, for a dashboard mapped this way, the Lens `ApiKey` or `AuthorizationPolicy` also satisfies HttpLens's "authentication required outside Development" rule. A per-application guard stops it being mapped twice.
 
 ### Discovery
 
@@ -59,7 +59,7 @@ Modules are registered with `TryAddEnumerable(ILensModule)`; there is no assembl
 
 - `LensOptions.Environments` defaults to `["Development"]`, and `"*"` allows every environment. Outside an allowed environment, or when no `IHostEnvironment` is registered, the recorder is inactive and `MapLens()` maps nothing.
 - The recorder redacts `LensEntry.Data` with the shared pipeline before storing or exporting it. HTTP payloads are redacted by the bridge.
-- `/lens` has its own `ApiKey` (sent as the `X-Lens-Key` header or `?key=`), `AllowedIpRanges` and `AuthorizationPolicy` on `LensOptions`. The `/_httplens` gates in `HttpLensOptions` are unchanged.
+- `/lens` has its own `ApiKey`, sent in the `X-Lens-Key` header. Only the SignalR hub accepts `?key=`, and the static shell needs no key, `AllowedIpRanges` and `AuthorizationPolicy` on `LensOptions`. The `/_httplens` gates in `HttpLensOptions` are unchanged.
 - Exporters run on a bounded background channel. When the channel is full, new entries are dropped and counted. A failing exporter never affects the app or the other exporters.
 
 ## Migration

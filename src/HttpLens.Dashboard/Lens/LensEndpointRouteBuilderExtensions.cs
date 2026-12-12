@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using HttpLens.Core.Configuration;
 using HttpLens.Dashboard.Extensions;
 using HttpLens.Dashboard.Middleware;
+using Microsoft.AspNetCore.SignalR;
 using Lens.Abstractions;
 using Lens.Core;
 using Microsoft.AspNetCore.Builder;
@@ -43,7 +44,7 @@ public static class LensEndpointRouteBuilderExtensions
             return endpoints;
 
         var api = endpoints.MapGroup($"{path}/api").ExcludeFromDescription();
-        api.AddEndpointFilter(async (ctx, next) => ValidateSecurity(ctx.HttpContext) ?? await next(ctx));
+        api.AddEndpointFilter(async (ctx, next) => ValidateSecurity(ctx.HttpContext, KeyTransport.Header) ?? await next(ctx));
         if (!string.IsNullOrEmpty(options.AuthorizationPolicy))
             api.RequireAuthorization(options.AuthorizationPolicy);
 
@@ -93,7 +94,8 @@ public static class LensEndpointRouteBuilderExtensions
 
         async Task ServeShell(HttpContext context)
         {
-            var failure = ValidateSecurity(context);
+            // The shell is static HTML with no data, so (like /_httplens) it is not gated by the API key.
+            var failure = ValidateSecurity(context, KeyTransport.None);
             if (failure is not null)
             {
                 await failure.ExecuteAsync(context);
@@ -111,14 +113,21 @@ public static class LensEndpointRouteBuilderExtensions
             shell.RequireAuthorization(options.AuthorizationPolicy);
 
         // Make the HTTP tab work without a separate MapHttpLensDashboard() call. When mapped from here,
-        // the HttpLens dashboard is also protected by the Lens gates (environment, API key, IPs, policy).
+        // the HttpLens dashboard is also protected by the Lens gates (environment, API key, IPs, policy), and the
+        // Lens API key or policy satisfies HttpLens's "authentication required outside Development" rule.
         // If the app already called MapHttpLensDashboard(), this is a no-op.
         var httpOptions = endpoints.ServiceProvider.GetService<IOptionsMonitor<HttpLensOptions>>()?.CurrentValue;
         if (httpOptions is not null && endpoints.ServiceProvider.GetServices<ILensModule>().Any(m => m.Id == "http"))
         {
             var httpGroup = endpoints.MapGroup(string.Empty);
-            httpGroup.MapHttpLensDashboard(httpOptions.DashboardPath);
-            ((IEndpointConventionBuilder)httpGroup).Finally(ApplyLensSecurity);
+            var lensPolicyProtected = !string.IsNullOrEmpty(options.AuthorizationPolicy);
+            HttpLens.Dashboard.Extensions.EndpointRouteBuilderExtensions.MapHttpLensDashboardCore(
+                httpGroup,
+                httpOptions.DashboardPath,
+                sp => lensPolicyProtected ||
+                      !string.IsNullOrEmpty(sp.GetRequiredService<IOptionsMonitor<LensOptions>>().CurrentValue.ApiKey));
+            var httpApiPrefix = "/" + httpOptions.DashboardPath.Trim().Trim('/') + "/api";
+            ((IEndpointConventionBuilder)httpGroup).Finally(b => ApplyLensSecurity(b, httpApiPrefix));
             if (!string.IsNullOrEmpty(options.AuthorizationPolicy))
                 httpGroup.RequireAuthorization(options.AuthorizationPolicy);
         }
@@ -152,15 +161,24 @@ public static class LensEndpointRouteBuilderExtensions
         }
     }
 
-    private static void ApplyLensSecurity(EndpointBuilder endpointBuilder)
+    private static void ApplyLensSecurity(EndpointBuilder endpointBuilder, string httpApiPrefix)
     {
         var inner = endpointBuilder.RequestDelegate;
         if (inner is null)
             return;
 
+        // Hub: header or ?key= (browsers cannot set headers on WebSocket/SSE). API: header only. SPA shell: no key.
+        var transport = endpointBuilder.Metadata.OfType<HubMetadata>().Any()
+            ? KeyTransport.HeaderOrQuery
+            : endpointBuilder is RouteEndpointBuilder route &&
+              route.RoutePattern.RawText is { } raw &&
+              ('/' + raw.TrimStart('/')).StartsWith(httpApiPrefix, StringComparison.OrdinalIgnoreCase)
+                ? KeyTransport.Header
+                : KeyTransport.None;
+
         endpointBuilder.RequestDelegate = async context =>
         {
-            var failure = ValidateSecurity(context);
+            var failure = ValidateSecurity(context, transport);
             if (failure is not null)
             {
                 await failure.ExecuteAsync(context);
@@ -171,7 +189,9 @@ public static class LensEndpointRouteBuilderExtensions
         };
     }
 
-    private static IResult? ValidateSecurity(HttpContext context)
+    private enum KeyTransport { None, Header, HeaderOrQuery }
+
+    private static IResult? ValidateSecurity(HttpContext context, KeyTransport transport)
     {
         var lens = context.RequestServices.GetService<ILensRecorder>();
         if (lens is null || !lens.IsActive)
@@ -186,12 +206,13 @@ public static class LensEndpointRouteBuilderExtensions
             return Results.Json(new { error = "Access denied" }, statusCode: StatusCodes.Status403Forbidden);
         }
 
-        if (string.IsNullOrEmpty(opts.ApiKey))
+        if (string.IsNullOrEmpty(opts.ApiKey) || transport == KeyTransport.None)
             return null;
 
         var provided = context.Request.Headers[ApiKeyHeaderName].FirstOrDefault()
-            ?? context.Request.Headers[ApiKeyValidator.HeaderName].FirstOrDefault()
-            ?? context.Request.Query[ApiKeyValidator.QueryParamName].FirstOrDefault();
+            ?? context.Request.Headers[ApiKeyValidator.HeaderName].FirstOrDefault();
+        if (provided is null && transport == KeyTransport.HeaderOrQuery)
+            provided = context.Request.Query[ApiKeyValidator.QueryParamName].FirstOrDefault();
 
         return ApiKeyValidator.KeysMatch(provided, opts.ApiKey)
             ? null

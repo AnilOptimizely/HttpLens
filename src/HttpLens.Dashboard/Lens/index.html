@@ -55,7 +55,11 @@
 (() => {
   const base = document.body.dataset.lensBasePath;
   const params = new URLSearchParams(location.search);
-  if (params.get('key')) sessionStorage.setItem('lens-key', params.get('key'));
+  if (params.get('key')) {
+    sessionStorage.setItem('lens-key', params.get('key'));
+    params.delete('key');
+    history.replaceState(null, '', location.pathname + (params.size ? '?' + params : '') + location.hash);
+  }
   const key = sessionStorage.getItem('lens-key');
   const headers = key ? { 'X-Lens-Key': key } : {};
   const withKey = url => key ? url + (url.includes('?') ? '&' : '?') + 'key=' + encodeURIComponent(key) : url;
@@ -87,7 +91,7 @@
   function renderHeader(m) {
     document.getElementById('title').textContent = m.icon + ' ' + m.displayName;
     document.getElementById('meta').textContent = [m.packageId, m.version && 'v' + m.version, m.description].filter(Boolean).join(' · ');
-    document.getElementById('export').href = withKey(base + '/api/export?module=' + encodeURIComponent(m.id));
+    document.getElementById('export').onclick = e => { e.preventDefault(); exportModule(m.id); };
     const toggle = document.getElementById('toggle');
     toggle.hidden = !m.dashboardUrl;
     toggle.textContent = showEmbedded ? 'Entries' : 'Dashboard';
@@ -111,6 +115,18 @@
     content.replaceChildren(el('div', { className: 'list', id: 'list' }), el('div', { className: 'detail', id: 'detail' }));
     loadEntries();
     timer = setInterval(loadEntries, 3000);
+  }
+
+  // The API only accepts the key as a header, so download via fetch rather than a plain link.
+  async function exportModule(id) {
+    try {
+      const res = await fetch(base + '/api/export?module=' + encodeURIComponent(id), { headers });
+      if (!res.ok) throw new Error(res.status + ' ' + res.statusText);
+      const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '')?.[1] || id + '.lens';
+      const url = URL.createObjectURL(await res.blob());
+      el('a', { href: url, download: name }).click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) { alert('Export failed: ' + err.message); }
   }
 
   async function loadEntries() {

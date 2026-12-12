@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using HttpLens.Core.Configuration;
 using HttpLens.Core.Extensions;
 using HttpLens.Dashboard.Extensions;
 using Lens.Abstractions;
@@ -16,7 +17,11 @@ namespace HttpLens.Dashboard.Tests;
 
 public class LensDashboardTests
 {
-    private static async Task<IHost> StartAsync(string environment = "Development", Action<LensOptions>? configure = null, bool mapHttpLensToo = false)
+    private static async Task<IHost> StartAsync(
+        string environment = "Development",
+        Action<LensOptions>? configure = null,
+        bool mapHttpLensToo = false,
+        Action<HttpLensOptions>? configureHttp = null)
     {
         var host = new HostBuilder()
             .UseEnvironment(environment)
@@ -27,7 +32,7 @@ public class LensDashboardTests
                 {
                     services.AddRouting();
                     services.AddLens(configure);
-                    services.AddHttpLens();
+                    services.AddHttpLens(configureHttp);
                     services.AddSingleton<ILensDiagnosticsContributor, LegacyContributor>();
                 });
                 web.Configure(app =>
@@ -105,12 +110,15 @@ public class LensDashboardTests
         var client = host.GetTestClient();
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/lens/api/modules")).StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/lens")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/lens/api/modules?key=s3cret")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/lens/api/export?key=s3cret")).StatusCode);
 
         var request = new HttpRequestMessage(HttpMethod.Get, "/lens/api/modules");
         request.Headers.Add(LensEndpointRouteBuilderExtensions.ApiKeyHeaderName, "s3cret");
         Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(request)).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/lens?key=s3cret")).StatusCode);
+
+        // The shell is static HTML (like /_httplens); it reads ?key= client-side and sends it as a header.
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/lens")).StatusCode);
     }
 
     [Fact]
@@ -120,12 +128,40 @@ public class LensDashboardTests
         var client = host.GetTestClient();
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/_httplens/api/traffic")).StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/_httplens")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/_httplens/api/traffic?key=s3cret")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsync("/_httplens/hub/negotiate?negotiateVersion=1", null)).StatusCode);
 
         var request = new HttpRequestMessage(HttpMethod.Get, "/_httplens/api/traffic");
         request.Headers.Add("X-HttpLens-Key", "s3cret");
         Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(request)).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/_httplens?key=s3cret")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsync("/_httplens/hub/negotiate?negotiateVersion=1&key=s3cret", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/_httplens")).StatusCode);
+    }
+
+    [Fact]
+    public async Task OutsideDevelopment_LensApiKeyProtectsAutoMappedHttpLensDashboard()
+    {
+        using var host = await StartAsync(
+            "Production",
+            o => { o.Environments = ["Production"]; o.ApiKey = "s3cret"; },
+            configureHttp: o => o.AllowedEnvironments = ["Production"]);
+        var client = host.GetTestClient();
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/_httplens/api/traffic")).StatusCode);
+
+        var request = new HttpRequestMessage(HttpMethod.Get, "/_httplens/api/traffic");
+        request.Headers.Add(LensEndpointRouteBuilderExtensions.ApiKeyHeaderName, "s3cret");
+        Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(request)).StatusCode);
+    }
+
+    [Fact]
+    public async Task OutsideDevelopment_WithoutAnyAuthentication_MapLensThrows()
+    {
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => StartAsync(
+            "Production",
+            o => o.Environments = ["Production"],
+            configureHttp: o => o.AllowedEnvironments = ["Production"]));
+        Assert.Contains("without authentication", ex.Message);
     }
 
     [Theory]

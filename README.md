@@ -95,7 +95,7 @@ app.MapLens(); // /lens (also maps /_httplens for the HTTP tab)
 - **`ILensRecorder`**: a shared in-memory ring buffer or SQLite store (per-module limits) that every Lens writes `LensEntry`s to.
 - **`ILensModule`**: the contract a Lens implements to get a tab (id, icon, order, optional dashboard URL). Plain `ILensDiagnosticsContributor`s also get a tab.
 - **Shared redaction**: secrets (`Authorization`, `Cookie`, `password`, `token`, `client_secret`, … plus `options.SensitiveKeys`) are replaced with `[REDACTED]` in headers, query strings, and form/JSON bodies before anything is stored or exported.
-- **Security**: `/lens` maps nothing outside `options.Environments` and supports `ApiKey` (`X-Lens-Key` header or `?key=`), `AllowedIpRanges` and `AuthorizationPolicy`.
+- **Security**: `/lens` maps nothing outside `options.Environments` and supports `ApiKey`, `AllowedIpRanges` and `AuthorizationPolicy`. The API accepts the key only in the `X-Lens-Key` header. Open `/lens?key=…` once and the page moves the key to `sessionStorage`. For the `/_httplens` dashboard that `MapLens()` maps, a Lens `ApiKey` or `AuthorizationPolicy` also satisfies HttpLens's "authentication required outside Development" rule.
 - **`dotnet lens`**: `dotnet tool install -g HttpLens.Tool`, then `dotnet lens summary|list|show|convert --to har <file.lens>`. Download `.lens` files from the dashboard's **Export .lens** button or from the JSON file exporter.
 
 See [ADR-001](docs/lens-core-adr-001.md) for the design.
