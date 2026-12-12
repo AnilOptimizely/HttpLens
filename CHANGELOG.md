@@ -26,6 +26,7 @@ HttpLens 2.0 changes several defaults so that installing the package can never l
 - `.http` export: `GET {DashboardPath}/api/traffic/{id}/export/http` and an **.http** button in the dashboard (VS Code REST Client / Visual Studio / Rider format).
 - Lens family integration: `GET {DashboardPath}/api/lenses` lists every registered `ILensDiagnosticsContributor`, and the dashboard renders a generic key/value tab for each one. A contributor that throws is reported with its exception type name (never the message).
 - `HttpLens.Core` now references `HttpLens.Abstractions`.
+- `HttpLens.Abstractions` 0.2.0 also adds `LensPackageMetadata.DetailsPath` (optional path relative to the dashboard base path) and `LensDiagnosticsSnapshot.Sections` (optional list of `LensSection` tables with `Title`, `Columns` and `Rows`; values must already be redacted). `GET {DashboardPath}/api/lenses` returns both fields (`null` when unset). The dashboard renders each section as a table and links to `DetailsPath` only when it is a plain relative path (absolute URLs, `javascript:`, rooted paths and `..` segments are ignored).
 - `benchmarks/HttpLens.Benchmarks` — BenchmarkDotNet project measuring handler overhead (disabled / enabled without bodies / enabled with bodies).
 - `global.json` (.NET 11 SDK band `11.0.100`, `rollForward: latestFeature`).
 

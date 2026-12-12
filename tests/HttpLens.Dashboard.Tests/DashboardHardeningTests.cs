@@ -267,6 +267,35 @@ public class DashboardHardeningTests
     }
 
     [Fact]
+    public async Task Lenses_SerializesSectionsAndDetailsPath()
+    {
+        using var host = await StartHost("Development", services: s =>
+        {
+            s.AddSingleton<ILensDiagnosticsContributor>(new FakeLens(
+                new LensPackageMetadata("AuthLens", "Auth Lens") { DetailsPath = "authlens" },
+                () => new LensDiagnosticsSnapshot("AuthLens")
+                {
+                    Sections = [new LensSection("Schemes", ["Name", "Handler"], [["Bearer", "JwtBearerHandler"]])],
+                }));
+            s.AddSingleton<ILensDiagnosticsContributor>(new FakeLens(
+                new LensPackageMetadata("PlainLens", "Plain"),
+                () => new LensDiagnosticsSnapshot("PlainLens")));
+        });
+
+        using var doc = JsonDocument.Parse(await host.GetTestClient().GetStringAsync("/_httplens/api/lenses"));
+        var lenses = doc.RootElement.EnumerateArray().ToList();
+
+        Assert.Equal("authlens", lenses[0].GetProperty("metadata").GetProperty("detailsPath").GetString());
+        var section = lenses[0].GetProperty("snapshot").GetProperty("sections")[0];
+        Assert.Equal("Schemes", section.GetProperty("title").GetString());
+        Assert.Equal("Handler", section.GetProperty("columns")[1].GetString());
+        Assert.Equal("JwtBearerHandler", section.GetProperty("rows")[0][1].GetString());
+
+        Assert.Equal(JsonValueKind.Null, lenses[1].GetProperty("metadata").GetProperty("detailsPath").ValueKind);
+        Assert.Equal(JsonValueKind.Null, lenses[1].GetProperty("snapshot").GetProperty("sections").ValueKind);
+    }
+
+    [Fact]
     public async Task Lenses_RequiresApiKeyHeader()
     {
         using var host = await StartHost("Development", o => o.ApiKey = Key);

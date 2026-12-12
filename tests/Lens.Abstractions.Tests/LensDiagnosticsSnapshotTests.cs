@@ -45,4 +45,33 @@ public class LensDiagnosticsSnapshotTests
 
         Assert.Equal(0, snapshot.EventCount);
     }
+
+    [Fact]
+    public void Sections_DefaultsToNull_AndDoesNotAffectData()
+    {
+        var snapshot = new LensDiagnosticsSnapshot("TestLens") { Data = new() { ["k"] = "v" } };
+
+        Assert.Null(snapshot.Sections);
+        Assert.Equal("v", snapshot.Data["k"]);
+    }
+
+    [Fact]
+    public void Sections_CanBeSet()
+    {
+        var section = new LensSection("Policies", ["Name", "Result"], [["Default", "Allowed"]]);
+        var snapshot = new LensDiagnosticsSnapshot("TestLens") { Sections = [section] };
+
+        var s = Assert.Single(snapshot.Sections!);
+        Assert.Equal("Policies", s.Title);
+        Assert.Equal(["Name", "Result"], s.Columns);
+        Assert.Equal("Allowed", s.Rows[0][1]);
+    }
+
+    [Fact]
+    public void LensSection_ThrowsForNullArguments()
+    {
+        Assert.Throws<ArgumentNullException>(() => new LensSection(null!, [], []));
+        Assert.Throws<ArgumentNullException>(() => new LensSection("t", null!, []));
+        Assert.Throws<ArgumentNullException>(() => new LensSection("t", [], null!));
+    }
 }

@@ -1,5 +1,5 @@
 import { escapeHtml } from '../utils/html.js';
-import type { LensInfo } from '../types/traffic.js';
+import type { LensInfo, LensSection } from '../types/traffic.js';
 import type { TrafficApiService } from '../services/traffic-api.service.js';
 
 const TRAFFIC_VIEW = 'traffic';
@@ -28,7 +28,7 @@ export class LensesView {
   private lensIds: string[] = [];
   private currentView = TRAFFIC_VIEW;
 
-  constructor(private readonly api: TrafficApiService) {}
+  constructor(private readonly api: TrafficApiService, private readonly basePath = '') {}
 
   async init(): Promise<void> {
     document.getElementById('view-tabs')?.addEventListener('click', (e) => {
@@ -87,13 +87,43 @@ export class LensesView {
 
     if (!showTraffic) {
       const lens = this.lenses[this.lensIds.indexOf(this.currentView)];
-      lensView.innerHTML = lens ? renderLens(lens) : '';
+      lensView.innerHTML = lens ? renderLens(lens, this.basePath) : '';
     }
   }
 }
 
-/** Renders a contributor's metadata and latest snapshot as key-value tables. */
-export function renderLens(lens: LensInfo): string {
+/**
+ * Returns `{basePath}/{detailsPath}` when detailsPath is a plain relative path, otherwise null.
+ * Rejects schemes (`javascript:`, `https:`), protocol-relative or rooted paths, backslashes,
+ * whitespace/control characters (which browsers strip from URLs) and `..` segments.
+ */
+export function lensDetailsHref(basePath: string, detailsPath: string | null | undefined): string | null {
+  if (!detailsPath) return null;
+  if (/[\u0000-\u0020\u007f\\]/.test(detailsPath)) return null;
+  if (detailsPath.startsWith('/')) return null;
+  const firstSegment = detailsPath.split(/[/?#]/, 1)[0];
+  if (firstSegment.includes(':')) return null;
+  const pathPart = detailsPath.split(/[?#]/, 1)[0];
+  if (pathPart.split('/').some(seg => seg === '..' || seg === '.')) return null;
+  return `${basePath.replace(/\/+$/, '')}/${detailsPath}`;
+}
+
+function renderSection(section: LensSection): string {
+  const columns = Array.isArray(section.columns) ? section.columns : [];
+  const rows = Array.isArray(section.rows) ? section.rows : [];
+  const head = columns.map(c => `<th>${escapeHtml(c == null ? '' : String(c))}</th>`).join('');
+  const body = rows
+    .map(r => `<tr>${(Array.isArray(r) ? r : []).map(v => `<td>${escapeHtml(v == null ? '' : String(v))}</td>`).join('')}</tr>`)
+    .join('');
+  return `
+    <h4>${escapeHtml(section.title == null ? '' : String(section.title))}</h4>
+    ${rows.length
+      ? `<table class="headers-table lens-section-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`
+      : '<p class="muted">No rows.</p>'}`;
+}
+
+/** Renders a contributor's metadata and latest snapshot as key-value tables, plus any structured sections. */
+export function renderLens(lens: LensInfo, basePath = ''): string {
   const m = lens.metadata ?? { packageId: '', displayName: '', description: null, version: null };
   const meta = [
     ['Package', m.packageId],
@@ -103,6 +133,10 @@ export function renderLens(lens: LensInfo): string {
     .filter(([, v]) => v)
     .map(([k, v]) => `<tr><th>${escapeHtml(k as string)}</th><td>${escapeHtml(v as string)}</td></tr>`)
     .join('');
+  const detailsHref = lensDetailsHref(basePath, m.detailsPath);
+  const detailsRow = detailsHref
+    ? `<tr><th>Details</th><td><a href="${escapeHtml(detailsHref)}" target="_blank" rel="noopener noreferrer">${escapeHtml(m.detailsPath)}</a></td></tr>`
+    : '';
 
   let body: string;
   if (lens.error) {
@@ -122,13 +156,14 @@ export function renderLens(lens: LensInfo): string {
       </table>
       ${rows
         ? `<table class="headers-table"><thead><tr><th>Key</th><th>Value</th></tr></thead><tbody>${rows}</tbody></table>`
-        : '<p class="muted">Snapshot contains no data.</p>'}`;
+        : (s.sections?.length ? '' : '<p class="muted">Snapshot contains no data.</p>')}
+      ${Array.isArray(s.sections) ? s.sections.filter(sec => sec).map(renderSection).join('') : ''}`;
   }
 
   return `
     <div class="detail-section">
       <h3>${escapeHtml(m.displayName || m.packageId)} <button id="btn-lens-refresh">⟳ Refresh</button></h3>
-      <table class="timing-table">${meta}</table>
+      <table class="timing-table">${meta}${detailsRow}</table>
       ${body}
     </div>`;
 }

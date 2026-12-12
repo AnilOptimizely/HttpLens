@@ -21,7 +21,7 @@ async function bootstrap(): Promise<void> {
   const exporters = new Exporters();
   const filterBar = new FilterBar();
   const connectionIndicator = new ConnectionIndicator();
-  const lenses = new LensesView(api);
+  const lenses = new LensesView(api, basePath);
 
   table.init();
   panel.init();

@@ -34,4 +34,10 @@ public sealed class LensDiagnosticsSnapshot
     /// Total number of events captured by the source package since startup.
     /// </summary>
     public long EventCount { get; init; }
+
+    /// <summary>
+    /// Optional structured tables rendered in addition to <see cref="Data"/>, or <see langword="null"/> when the package
+    /// only uses the key-value model. Values should already be redacted where appropriate.
+    /// </summary>
+    public IReadOnlyList<LensSection>? Sections { get; init; }
 }

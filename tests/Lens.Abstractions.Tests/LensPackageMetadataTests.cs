@@ -47,4 +47,14 @@ public class LensPackageMetadataTests
         Assert.Equal("A test lens", metadata.Description);
         Assert.Equal("0.1.0", metadata.Version);
     }
+
+    [Fact]
+    public void DetailsPath_DefaultsToNull_AndCanBeSet()
+    {
+        Assert.Null(new LensPackageMetadata("TestLens", "Test Lens").DetailsPath);
+
+        var metadata = new LensPackageMetadata("TestLens", "Test Lens") { DetailsPath = "testlens" };
+
+        Assert.Equal("testlens", metadata.DetailsPath);
+    }
 }

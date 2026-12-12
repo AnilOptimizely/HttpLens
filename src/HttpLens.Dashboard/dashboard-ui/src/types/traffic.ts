@@ -34,6 +34,8 @@ export interface LensPackageMetadata {
   displayName: string;
   description: string | null;
   version: string | null;
+  /** Optional path relative to the dashboard base path (HttpLens.Abstractions 0.2+). */
+  detailsPath?: string | null;
 }
 
 /** Lens.Abstractions LensDiagnosticsSnapshot as serialized by GET /api/lenses. */
@@ -42,6 +44,15 @@ export interface LensDiagnosticsSnapshot {
   timestamp: string;
   data: Record<string, string>;
   eventCount: number;
+  /** Optional structured tables (HttpLens.Abstractions 0.2+). Values are already redacted. */
+  sections?: LensSection[] | null;
+}
+
+/** Lens.Abstractions LensSection as serialized by GET /api/lenses. */
+export interface LensSection {
+  title: string;
+  columns: string[];
+  rows: string[][];
 }
 
 /** One entry of GET /api/lenses. */
