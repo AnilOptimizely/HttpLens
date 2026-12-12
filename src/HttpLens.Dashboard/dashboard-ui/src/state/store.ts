@@ -43,6 +43,16 @@ class Store {
     this.notify();
   }
 
+  /** Replaces a record whose streamed body finished capturing after it was first pushed. */
+  updateRecord(record: HttpTrafficRecord): void {
+    const index = this.state.records.findIndex(r => r.id === record.id);
+    if (index < 0) return;
+    const records = this.state.records.slice();
+    records[index] = record;
+    this.state.records = records;
+    this.notify();
+  }
+
   selectRecord(id: string | null): void {
     this.state.selectedId = id;
     this.notify();

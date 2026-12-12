@@ -33,6 +33,7 @@ public class EndToEndPipelineTests : IAsyncLifetime
                 web.UseEnvironment("Development");
                 web.ConfigureServices(services =>
                 {
+                    services.AddHttpContextAccessor(); // opt-in: enables inbound path correlation
                     services.AddHttpLens();
                     services.AddRouting();
 

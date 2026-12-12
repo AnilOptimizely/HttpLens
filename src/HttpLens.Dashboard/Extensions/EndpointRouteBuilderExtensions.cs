@@ -25,7 +25,9 @@ public static class EndpointRouteBuilderExtensions
     /// </para>
     /// <para>
     /// Outside Development, <see cref="HttpLensOptions.ApiKey"/> or <see cref="HttpLensOptions.AuthorizationPolicy"/>
-    /// must be configured; otherwise an <see cref="InvalidOperationException"/> is thrown at startup.
+    /// must be configured; otherwise an <see cref="InvalidOperationException"/> is thrown at startup. The rule is
+    /// re-checked on every API and hub request, so a configuration reload that removes the API key makes those
+    /// endpoints return 404 instead of opening them.
     /// </para>
     /// <para>
     /// The enabled switch, IP allowlist and API key are enforced on the JSON API and hub. The SPA shell
@@ -60,12 +62,13 @@ public static class EndpointRouteBuilderExtensions
         path = "/" + path.Trim().Trim('/');
 
         var authorizationPolicy = options.AuthorizationPolicy;
+        var policyProtected = !string.IsNullOrEmpty(authorizationPolicy);
 
         // JSON API: header-only API key.
         var apiGroup = endpoints.MapHttpLensApi(path, authorizationPolicy);
         apiGroup.AddEndpointFilter(async (ctx, next) =>
         {
-            var securityFailure = ValidateSecurity(ctx.HttpContext, allowQueryKey: false);
+            var securityFailure = ValidateSecurity(ctx.HttpContext, allowQueryKey: false, policyProtected);
             if (securityFailure is not null)
                 return securityFailure;
 
@@ -77,7 +80,7 @@ public static class EndpointRouteBuilderExtensions
         if (endpoints.ServiceProvider.GetService<Microsoft.AspNetCore.SignalR.HubLifetimeManager<TrafficHub>>() is not null)
         {
             var hubEndpoint = endpoints.MapHub<TrafficHub>($"{path}/hub").ExcludeFromDescription();
-            ApplySecurityGate(hubEndpoint, allowQueryKey: true);
+            ApplySecurityGate(hubEndpoint, allowQueryKey: true, policyProtected);
             if (!string.IsNullOrEmpty(authorizationPolicy))
                 hubEndpoint.RequireAuthorization(authorizationPolicy);
         }
@@ -133,13 +136,22 @@ public static class EndpointRouteBuilderExtensions
         return endpoints;
     }
 
-    private static IResult? ValidateSecurity(HttpContext context, bool allowQueryKey)
+    private static IResult? ValidateSecurity(HttpContext context, bool allowQueryKey, bool policyProtected)
     {
         var monitor = context.RequestServices.GetRequiredService<IOptionsMonitor<HttpLensOptions>>();
         var opts = monitor.CurrentValue;
 
         if (!opts.IsEnabled)
             return Results.NotFound();
+
+        // Re-check the startup rule on every request: a configuration reload that removes the API key must not
+        // leave the API and hub open outside Development. The policy is fixed when the endpoints are mapped.
+        if (!policyProtected &&
+            string.IsNullOrEmpty(opts.ApiKey) &&
+            context.RequestServices.GetService<IHostEnvironment>()?.IsDevelopment() != true)
+        {
+            return Results.NotFound();
+        }
 
         var remoteIp = context.Connection.RemoteIpAddress;
         if (opts.AllowedIpRanges.Count > 0 &&
@@ -157,7 +169,7 @@ public static class EndpointRouteBuilderExtensions
                 statusCode: StatusCodes.Status401Unauthorized);
     }
 
-    private static void ApplySecurityGate(IEndpointConventionBuilder builder, bool allowQueryKey)
+    private static void ApplySecurityGate(IEndpointConventionBuilder builder, bool allowQueryKey, bool policyProtected)
     {
         builder.Add(endpointBuilder =>
         {
@@ -167,7 +179,7 @@ public static class EndpointRouteBuilderExtensions
 
             endpointBuilder.RequestDelegate = async context =>
             {
-                var securityFailure = ValidateSecurity(context, allowQueryKey);
+                var securityFailure = ValidateSecurity(context, allowQueryKey, policyProtected);
                 if (securityFailure is not null)
                 {
                     await securityFailure.ExecuteAsync(context);

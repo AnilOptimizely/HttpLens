@@ -7,7 +7,8 @@ using Microsoft.Extensions.Logging;
 namespace HttpLens.Dashboard.Hubs;
 
 /// <summary>
-/// Broadcasts newly captured records to all connected SignalR clients.
+/// Broadcasts newly captured records (<c>RecordAdded</c>) and records whose bodies finished streaming
+/// (<c>RecordUpdated</c>) to all connected SignalR clients.
 /// </summary>
 /// <param name="trafficStore">The traffic store to subscribe to.</param>
 /// <param name="hubContext">SignalR hub context.</param>
@@ -26,6 +27,7 @@ public sealed class TrafficHubNotifier(
             return Task.CompletedTask;
 
         trafficStore.OnRecordAdded += OnRecordAdded;
+        trafficStore.OnRecordUpdated += OnRecordUpdated;
         _isSubscribed = true;
         return Task.CompletedTask;
     }
@@ -37,21 +39,27 @@ public sealed class TrafficHubNotifier(
             return Task.CompletedTask;
 
         trafficStore.OnRecordAdded -= OnRecordAdded;
+        trafficStore.OnRecordUpdated -= OnRecordUpdated;
         _isSubscribed = false;
         return Task.CompletedTask;
     }
 
     private void OnRecordAdded(HttpTrafficRecord record)
     {
-        _ = BroadcastRecordAsync(record);
+        _ = BroadcastRecordAsync("RecordAdded", record);
     }
 
-    private async Task BroadcastRecordAsync(HttpTrafficRecord record)
+    private void OnRecordUpdated(HttpTrafficRecord record)
+    {
+        _ = BroadcastRecordAsync("RecordUpdated", record);
+    }
+
+    private async Task BroadcastRecordAsync(string method, HttpTrafficRecord record)
     {
         try
         {
             await hubContext.Clients.All
-                .SendAsync("RecordAdded", record)
+                .SendAsync(method, record)
                 .ConfigureAwait(false);
         }
         catch (Exception ex)

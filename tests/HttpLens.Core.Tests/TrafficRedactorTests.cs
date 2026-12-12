@@ -106,4 +106,29 @@ public class TrafficRedactorTests
 
         Assert.Equal(uri, TrafficRedactor.RedactUri(uri, TrafficRedactor.ForQuery(Options)));
     }
+
+    [Theory]
+    [InlineData("https://admin:s3cret@api.example.com/x", "https://[REDACTED]@api.example.com/x")]
+    [InlineData("https://token@api.example.com", "https://[REDACTED]@api.example.com")]
+    [InlineData("https://api.example.com/path@v2?q=a@b", "https://api.example.com/path@v2?q=a@b")]
+    public void UriUserInfo_IsRedacted(string uri, string expected)
+    {
+        Assert.Equal(expected, TrafficRedactor.RedactUri(uri, TrafficRedactor.ForQuery(Options)));
+    }
+
+    [Fact]
+    public void JsonRedaction_PreservesOriginalFormatting()
+    {
+        const string body = "{\n  \"access_token\" : \"abc\",\n  \"nested\": { \"password\": [1, 2] },\n  \"keep\": \"é\"\n}";
+
+        var redacted = TrafficRedactor.RedactBody(body, "application/json", TrafficRedactor.ForBody(Options));
+
+        Assert.Equal("{\n  \"access_token\" : \"[REDACTED]\",\n  \"nested\": { \"password\": \"[REDACTED]\" },\n  \"keep\": \"é\"\n}", redacted);
+    }
+
+    [Fact]
+    public void Redactors_AreReusedPerKeySet()
+    {
+        Assert.Same(TrafficRedactor.ForBody(Options), TrafficRedactor.ForBody(Options));
+    }
 }

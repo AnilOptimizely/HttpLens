@@ -19,6 +19,8 @@ public static class ServiceCollectionExtensions
     /// <see cref="HttpLensOptions.AllowedEnvironments"/> (Development when empty) or
     /// <see cref="HttpLensOptions.AllowAllEnvironments"/> is set. Without an <see cref="IHostEnvironment"/>,
     /// nothing is captured unless <see cref="HttpLensOptions.AllowAllEnvironments"/> is set.
+    /// <c>IHttpContextAccessor</c> is not registered; when the application registers it, it is used to record the
+    /// inbound request path, otherwise the ASP.NET Core hosting <c>Activity</c> is used.
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <param name="configure">Optional callback to customise <see cref="HttpLensOptions"/>.</param>
@@ -40,7 +42,6 @@ public static class ServiceCollectionExtensions
                 : sp.GetRequiredService<InMemoryTrafficStore>();
         });
         services.AddTransient<HttpLensDelegatingHandler>();
-        TryAddHttpContextAccessor(services);
         services.TryAddSingleton(sp => new InboundRequestPathResolver(sp));
 
         // Auto-attach to every named/typed HttpClient registered via IHttpClientFactory,
@@ -75,6 +76,12 @@ public static class ServiceCollectionExtensions
     /// <see cref="HttpLensOptions.AllowedEnvironments"/> (Development when empty) or
     /// <see cref="HttpLensOptions.AllowAllEnvironments"/> is set.
     /// </summary>
+    /// <remarks>
+    /// The decision is made at registration time from the values <paramref name="configure"/> sets, so options bound
+    /// elsewhere (for example <c>services.Configure&lt;HttpLensOptions&gt;(configuration.GetSection("HttpLens"))</c>) are
+    /// not seen. Bind configuration inside <paramref name="configure"/>, or use the overload without an environment,
+    /// which applies the environment guard to the final options when each client is created.
+    /// </remarks>
     /// <param name="services">The service collection.</param>
     /// <param name="environment">The current hosting environment used to check <see cref="HttpLensOptions.AllowedEnvironments"/>.</param>
     /// <param name="configure">Optional callback to customise <see cref="HttpLensOptions"/>.</param>
@@ -92,24 +99,6 @@ public static class ServiceCollectionExtensions
             return services;
 
         return services.AddHttpLens(configure);
-    }
-
-    private static void TryAddHttpContextAccessor(IServiceCollection services)
-    {
-        const string extensionsTypeName = "Microsoft.Extensions.DependencyInjection.HttpServiceCollectionExtensions, Microsoft.AspNetCore.Http";
-        var method = Type.GetType(extensionsTypeName, throwOnError: false)?
-            .GetMethod("AddHttpContextAccessor", [typeof(IServiceCollection)]);
-        if (method is null)
-            return;
-
-        try
-        {
-            _ = method.Invoke(null, [services]);
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Trace.WriteLine($"HttpLens: failed to invoke AddHttpContextAccessor(IServiceCollection): {ex}");
-        }
     }
 
     private static void TryAddTrafficHubNotifier(IServiceCollection services)

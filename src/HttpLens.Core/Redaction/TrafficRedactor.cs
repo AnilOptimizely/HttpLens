@@ -1,6 +1,7 @@
+using System.Runtime.CompilerServices;
+using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using HttpLens.Core.Configuration;
 using Lens.Abstractions;
@@ -15,20 +16,19 @@ public static partial class TrafficRedactor
     private static readonly JsonSerializerOptions CompactJson = new()
     {
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-        WriteIndented = false,
     };
 
-    private static readonly JsonSerializerOptions IndentedJson = new()
-    {
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-        WriteIndented = true,
-    };
+    private static readonly ConditionalWeakTable<HashSet<string>, IRedactor> Redactors = new();
 
     /// <summary>Gets a redactor for <see cref="HttpLensOptions.SensitiveBodyKeys"/>.</summary>
-    public static IRedactor ForBody(HttpLensOptions options) => new KeySetRedactor(options.SensitiveBodyKeys);
+    public static IRedactor ForBody(HttpLensOptions options) => ForKeys(options.SensitiveBodyKeys);
 
     /// <summary>Gets a redactor for <see cref="HttpLensOptions.SensitiveQueryKeys"/>.</summary>
-    public static IRedactor ForQuery(HttpLensOptions options) => new KeySetRedactor(options.SensitiveQueryKeys);
+    public static IRedactor ForQuery(HttpLensOptions options) => ForKeys(options.SensitiveQueryKeys);
+
+    // The redactor reads the live key set, so one instance per set can be reused across requests.
+    private static IRedactor ForKeys(HashSet<string> keys) =>
+        Redactors.GetValue(keys, static k => new KeySetRedactor(k));
 
     /// <summary>
     /// Redacts sensitive properties in a JSON or <c>application/x-www-form-urlencoded</c> body.
@@ -53,11 +53,16 @@ public static partial class TrafficRedactor
         return body;
     }
 
-    /// <summary>Redacts sensitive query-string parameter values in <paramref name="uri"/>.</summary>
+    /// <summary>
+    /// Redacts credentials in the user-info part (<c>user:password@</c>) and sensitive query-string
+    /// parameter values in <paramref name="uri"/>.
+    /// </summary>
     public static string RedactUri(string uri, IRedactor redactor)
     {
         if (string.IsNullOrEmpty(uri))
             return uri;
+
+        uri = RedactUserInfo(uri);
 
         var queryStart = uri.IndexOf('?');
         if (queryStart < 0)
@@ -71,6 +76,26 @@ public static partial class TrafficRedactor
         return ReferenceEquals(redacted, query)
             ? uri
             : string.Concat(uri.AsSpan(0, queryStart + 1), redacted, uri.AsSpan(queryEnd));
+    }
+
+    private static string RedactUserInfo(string uri)
+    {
+        var schemeEnd = uri.IndexOf("://", StringComparison.Ordinal);
+        if (schemeEnd < 0)
+            return uri;
+
+        var authorityStart = schemeEnd + 3;
+        var authorityEnd = uri.IndexOfAny(['/', '?', '#'], authorityStart);
+        if (authorityEnd < 0)
+            authorityEnd = uri.Length;
+
+        if (authorityEnd == authorityStart)
+            return uri;
+
+        var at = uri.LastIndexOf('@', authorityEnd - 1, authorityEnd - authorityStart);
+        return at < 0
+            ? uri
+            : string.Concat(uri.AsSpan(0, authorityStart), DefaultRedactor.RedactedPlaceholder, uri.AsSpan(at));
     }
 
     private static bool IsFormUrlEncoded(string? mediaType) =>
@@ -126,16 +151,31 @@ public static partial class TrafficRedactor
 
     private static string RedactJson(string body, IRedactor redactor)
     {
-        JsonNode? root;
+        // Splice redactions into the original text so the stored body keeps its wire formatting.
+        var bytes = Encoding.UTF8.GetBytes(body);
+        List<(int Start, int End)>? spans = null;
         try
         {
-            root = JsonNode.Parse(
-                body,
-                documentOptions: new JsonDocumentOptions
-                {
-                    AllowTrailingCommas = true,
-                    CommentHandling = JsonCommentHandling.Skip,
-                });
+            var reader = new Utf8JsonReader(bytes, new JsonReaderOptions
+            {
+                AllowTrailingCommas = true,
+                CommentHandling = JsonCommentHandling.Skip,
+            });
+
+            while (reader.Read())
+            {
+                if (reader.TokenType != JsonTokenType.PropertyName || !redactor.IsSensitive(reader.GetString()!))
+                    continue;
+
+                if (!reader.Read() || reader.TokenType == JsonTokenType.Null)
+                    continue;
+
+                var start = (int)reader.TokenStartIndex;
+                if (reader.TokenType is JsonTokenType.StartObject or JsonTokenType.StartArray)
+                    reader.Skip();
+
+                (spans ??= []).Add((start, (int)reader.BytesConsumed));
+            }
         }
         catch (JsonException)
         {
@@ -143,47 +183,21 @@ public static partial class TrafficRedactor
             return RedactJsonFallback(body, redactor);
         }
 
-        if (root is null || !RedactNode(root, redactor))
+        if (spans is null)
             return body;
 
-        return root.ToJsonString(body.Contains('\n') ? IndentedJson : CompactJson);
-    }
-
-    private static bool RedactNode(JsonNode node, IRedactor redactor)
-    {
-        var changed = false;
-
-        switch (node)
+        var builder = new StringBuilder(body.Length);
+        var position = 0;
+        foreach (var (start, end) in spans)
         {
-            case JsonObject obj:
-                foreach (var name in obj.Select(p => p.Key).ToList())
-                {
-                    var child = obj[name];
-                    if (child is null)
-                        continue;
-
-                    if (redactor.IsSensitive(name))
-                    {
-                        obj[name] = redactor.Redact(child.ToJsonString());
-                        changed = true;
-                    }
-                    else
-                    {
-                        changed |= RedactNode(child, redactor);
-                    }
-                }
-                break;
-
-            case JsonArray array:
-                foreach (var item in array)
-                {
-                    if (item is not null)
-                        changed |= RedactNode(item, redactor);
-                }
-                break;
+            builder.Append(Encoding.UTF8.GetString(bytes, position, start - position));
+            var original = Encoding.UTF8.GetString(bytes, start, end - start);
+            builder.Append(JsonSerializer.Serialize(redactor.Redact(original), CompactJson));
+            position = end;
         }
 
-        return changed;
+        builder.Append(Encoding.UTF8.GetString(bytes, position, bytes.Length - position));
+        return builder.ToString();
     }
 
     private static string RedactJsonFallback(string body, IRedactor redactor) =>

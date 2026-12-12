@@ -35,7 +35,7 @@ HttpLens is the first package in a broader Lens family for .NET: focused, local-
 - **Request/response body capture** — with configurable size limits; streaming (`text/event-stream`) and binary bodies are never buffered
 - **Polly retry detection** — groups retry attempts visually in the dashboard
 - **Export** — one-click copy as cURL or C# `HttpClient` code; download `.http` files or HAR 1.2
-- **Correlation** — W3C Trace ID, inbound request (`GET /orders/{id}`) that triggered the call, `IHttpClientFactory` client name
+- **Correlation** — W3C Trace ID, inbound request (`GET /orders/{id}`) that triggered the call (from the hosting `Activity`, or `HttpContext` if you call `AddHttpContextAccessor()`), `IHttpClientFactory` client name
 - **Lens family tab** — other Lens packages (e.g. JwtLens) registered as `ILensDiagnosticsContributor` appear as extra dashboard tabs
 - **Configurable storage** — in-memory ring buffer by default, optional SQLite persistence
 - **Real-time updates** — SignalR live push with automatic polling fallback
@@ -149,7 +149,8 @@ Since 2.0, HttpLens is **safe by default**:
 - Capture and the dashboard are active only in `Development` unless `AllowedEnvironments` or `AllowAllEnvironments` says otherwise. When no `IHostEnvironment` is registered, nothing is captured unless `AllowAllEnvironments = true`.
 - Outside `Development`, `MapHttpLensDashboard()` throws at startup unless `ApiKey` or `AuthorizationPolicy` is configured.
 - The JSON API accepts the API key only via the `X-HttpLens-Key` header; keys are compared in constant time.
-- Sensitive headers, body fields and query parameters are stored as `[REDACTED]`. Credentials are never stored.
+- Sensitive headers, body fields and query parameters are stored as `[REDACTED]`. URI user-info (`user:pass@`) is replaced with `[REDACTED]`. Credentials are never stored.
+- If a configuration reload removes `ApiKey` outside Development (and no `AuthorizationPolicy` was mapped), the dashboard API returns 404 rather than becoming open.
 
 For a comprehensive security guide, see [Security Documentation](docs/SECURITY.md).
 
@@ -241,6 +242,8 @@ builder.Services.AddHttpLens(builder.Environment, options =>
     // Outside Development, ApiKey or AuthorizationPolicy is required or MapHttpLensDashboard() throws
 });
 ```
+
+> The `IHostEnvironment` overload decides whether to register anything using only what the `configure` callback sets, so bind configuration **inside** the callback as shown.
 
 ### Middleware Order
 

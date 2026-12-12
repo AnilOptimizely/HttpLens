@@ -11,10 +11,17 @@ namespace HttpLens.Core.Interceptors;
 internal sealed class InboundRequestPathResolver
 {
     private const string HostingActivityName = "Microsoft.AspNetCore.Hosting.HttpRequestIn";
-    private const string AccessorTypeName = "Microsoft.AspNetCore.Http.IHttpContextAccessor, Microsoft.AspNetCore.Http.Abstractions";
+    private const string AbstractionsAssembly = ", Microsoft.AspNetCore.Http.Abstractions";
+    private const string AccessorTypeName = "Microsoft.AspNetCore.Http.IHttpContextAccessor" + AbstractionsAssembly;
+    private const string HttpContextTypeName = "Microsoft.AspNetCore.Http.HttpContext" + AbstractionsAssembly;
+    private const string HttpRequestTypeName = "Microsoft.AspNetCore.Http.HttpRequest" + AbstractionsAssembly;
 
     private readonly object? _accessor;
     private readonly PropertyInfo? _httpContextProperty;
+    private readonly PropertyInfo? _requestProperty;
+    private readonly PropertyInfo? _methodProperty;
+    private readonly PropertyInfo? _pathBaseProperty;
+    private readonly PropertyInfo? _pathProperty;
 
     public InboundRequestPathResolver(IServiceProvider services)
     {
@@ -22,8 +29,18 @@ internal sealed class InboundRequestPathResolver
         if (accessorType is null)
             return;
 
+        // Only used when the application registered IHttpContextAccessor itself; HttpLens never registers it.
         _accessor = services.GetService(accessorType);
+        if (_accessor is null)
+            return;
+
+        // Resolve the abstract members once; reflection per captured call is avoided.
+        var requestType = Type.GetType(HttpRequestTypeName, throwOnError: false);
         _httpContextProperty = accessorType.GetProperty("HttpContext");
+        _requestProperty = Type.GetType(HttpContextTypeName, throwOnError: false)?.GetProperty("Request");
+        _methodProperty = requestType?.GetProperty("Method");
+        _pathBaseProperty = requestType?.GetProperty("PathBase");
+        _pathProperty = requestType?.GetProperty("Path");
     }
 
     /// <summary>Returns the inbound request path (or route template), or <see langword="null"/> outside a request.</summary>
@@ -51,20 +68,19 @@ internal sealed class InboundRequestPathResolver
 
     private string? FromHttpContext()
     {
-        if (_accessor is null || _httpContextProperty is null)
+        if (_accessor is null || _httpContextProperty is null || _requestProperty is null)
             return null;
 
         try
         {
             var httpContext = _httpContextProperty.GetValue(_accessor);
-            var request = httpContext?.GetType().GetProperty("Request")?.GetValue(httpContext);
+            var request = httpContext is null ? null : _requestProperty.GetValue(httpContext);
             if (request is null)
                 return null;
 
-            var requestType = request.GetType();
-            var method = requestType.GetProperty("Method")?.GetValue(request) as string;
-            var pathBase = requestType.GetProperty("PathBase")?.GetValue(request)?.ToString();
-            var path = requestType.GetProperty("Path")?.GetValue(request)?.ToString();
+            var method = _methodProperty?.GetValue(request) as string;
+            var pathBase = _pathBaseProperty?.GetValue(request)?.ToString();
+            var path = _pathProperty?.GetValue(request)?.ToString();
             var fullPath = string.Concat(pathBase, path);
             if (string.IsNullOrEmpty(fullPath))
                 return null;

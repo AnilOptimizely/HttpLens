@@ -66,4 +66,34 @@ public class TrafficHubNotifierTests
                 It.IsAny<CancellationToken>()),
             Times.Never);
     }
+
+    [Fact]
+    public async Task StartAsync_RecordUpdated_BroadcastsRecordUpdatedEvent()
+    {
+        var store = new InMemoryTrafficStore(Options.Create(new HttpLens.Core.Configuration.HttpLensOptions()));
+        var hubContext = new Mock<IHubContext<TrafficHub>>();
+        var hubClients = new Mock<IHubClients>();
+        var clientProxy = new Mock<IClientProxy>();
+        var tcs = new TaskCompletionSource<HttpTrafficRecord>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        clientProxy.Setup(x => x.SendCoreAsync("RecordUpdated", It.IsAny<object?[]>(), It.IsAny<CancellationToken>()))
+            .Callback<string, object?[], CancellationToken>((_, args, _) =>
+            {
+                if (args.Length > 0 && args[0] is HttpTrafficRecord record)
+                    tcs.TrySetResult(record);
+            })
+            .Returns(Task.CompletedTask);
+        hubClients.Setup(x => x.All).Returns(clientProxy.Object);
+        hubContext.Setup(x => x.Clients).Returns(hubClients.Object);
+
+        var notifier = new TrafficHubNotifier(store, hubContext.Object, NullLogger<TrafficHubNotifier>.Instance);
+        await notifier.StartAsync(CancellationToken.None);
+
+        var record = new HttpTrafficRecord { RequestMethod = "GET", RequestUri = "https://example.com" };
+        store.Add(record);
+        store.Update(record);
+
+        Assert.Equal(record.Id, (await tcs.Task.WaitAsync(TimeSpan.FromSeconds(3))).Id);
+        await notifier.StopAsync(CancellationToken.None);
+    }
 }

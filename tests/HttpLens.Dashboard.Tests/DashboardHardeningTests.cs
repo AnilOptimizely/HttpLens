@@ -8,6 +8,7 @@ using HttpLens.Dashboard.Extensions;
 using HttpLens.Dashboard.Middleware;
 using Lens.Abstractions;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Options;
 using Xunit;
 
 namespace HttpLens.Dashboard.Tests;
@@ -123,6 +124,56 @@ public class DashboardHardeningTests
         var client = host.GetTestClient();
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.DeleteAsync("/_httplens/api/traffic")).StatusCode);
+    }
+
+    private sealed class MutableOptionsMonitor(HttpLensOptions value) : IOptionsMonitor<HttpLensOptions>
+    {
+        public HttpLensOptions CurrentValue { get; set; } = value;
+        public HttpLensOptions Get(string? name) => CurrentValue;
+        public IDisposable? OnChange(Action<HttpLensOptions, string?> listener) => null;
+    }
+
+    [Fact]
+    public async Task ReloadRemovingApiKeyOutsideDevelopment_FailsClosed()
+    {
+        var monitor = new MutableOptionsMonitor(new HttpLensOptions { AllowedEnvironments = ["Production"], ApiKey = Key });
+        using var host = await StartHost(
+            "Production",
+            o => { o.AllowedEnvironments = ["Production"]; o.ApiKey = Key; },
+            services: s => s.AddSingleton<IOptionsMonitor<HttpLensOptions>>(monitor));
+        var client = host.GetTestClient();
+
+        monitor.CurrentValue = new HttpLensOptions { AllowedEnvironments = ["Production"], ApiKey = null };
+
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/_httplens/api/traffic")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.DeleteAsync("/_httplens/api/traffic")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync("/_httplens/hub/negotiate?negotiateVersion=1", null)).StatusCode);
+    }
+
+    [Fact]
+    public async Task ReloadRemovingApiKeyInDevelopment_StaysOpen()
+    {
+        var monitor = new MutableOptionsMonitor(new HttpLensOptions { ApiKey = Key });
+        using var host = await StartHost(
+            "Development",
+            o => o.ApiKey = Key,
+            services: s => s.AddSingleton<IOptionsMonitor<HttpLensOptions>>(monitor));
+
+        monitor.CurrentValue = new HttpLensOptions();
+
+        Assert.Equal(HttpStatusCode.OK, (await host.GetTestClient().GetAsync("/_httplens/api/traffic")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Hub_DirectWebSocketConnectWithoutKey_IsRejected()
+    {
+        using var host = await StartHost("Development", o => o.ApiKey = Key);
+        var server = host.GetTestServer();
+
+        var ex = await Assert.ThrowsAnyAsync<Exception>(() =>
+            server.CreateWebSocketClient().ConnectAsync(new Uri(server.BaseAddress, "_httplens/hub?id=abc"), CancellationToken.None));
+
+        Assert.Contains("401", ex.Message);
     }
 
     [Theory]

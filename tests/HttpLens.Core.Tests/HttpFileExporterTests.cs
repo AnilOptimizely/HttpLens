@@ -66,4 +66,14 @@ public class HttpFileExporterTests
         Assert.Contains("\n ### heading\ntext\n", http);
         Assert.DoesNotContain("\n###", http);
     }
+
+    [Fact]
+    public void Export_VariableSyntax_IsFlagged()
+    {
+        var withBraces = new HttpTrafficRecord { RequestMethod = "POST", RequestUri = "https://a.example/t", RequestBody = "Hello {{name}}" };
+        var plain = new HttpTrafficRecord { RequestMethod = "GET", RequestUri = "https://a.example/t" };
+
+        Assert.Contains(HttpFileExporter.VariableWarning, HttpFileExporter.Export(withBraces));
+        Assert.DoesNotContain(HttpFileExporter.VariableWarning, HttpFileExporter.Export(plain));
+    }
 }

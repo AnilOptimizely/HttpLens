@@ -35,6 +35,17 @@ public sealed class InMemoryTrafficStore(IOptions<HttpLensOptions> options) : IT
     }
 
     /// <inheritdoc />
+    public event Action<HttpTrafficRecord>? OnRecordUpdated;
+
+    /// <inheritdoc />
+    public void Update(HttpTrafficRecord record)
+    {
+        // Records are held by reference, so the change is already visible; only notify if still stored.
+        if (_queue.Contains(record))
+            OnRecordUpdated?.Invoke(record);
+    }
+
+    /// <inheritdoc />
     public IReadOnlyList<HttpTrafficRecord> GetAll() => [.. _queue];
 
     /// <inheritdoc />

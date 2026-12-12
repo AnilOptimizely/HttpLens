@@ -36,6 +36,8 @@ public static class HttpFileExporter
 
             sb.Append("### ").Append(record.RequestMethod).Append(' ').Append(record.RequestUri);
             sb.Append(" (captured ").Append(record.Timestamp.ToString("O")).Append(")\n");
+            if (ContainsVariableSyntax(record))
+                sb.Append(VariableWarning);
             sb.Append(record.RequestMethod).Append(' ').Append(record.RequestUri).Append(" HTTP/1.1\n");
 
             foreach (var (name, values) in record.RequestHeaders)
@@ -55,6 +57,28 @@ public static class HttpFileExporter
         }
 
         return sb.ToString();
+    }
+
+    // REST Client editors expand {{name}} as a variable and have no escape for it, so flag affected requests.
+    internal const string VariableWarning =
+        "# Note: this request contains \"{{\", which REST Client editors treat as a variable reference.\n";
+
+    private static bool ContainsVariableSyntax(HttpTrafficRecord record)
+    {
+        if (record.RequestUri.Contains("{{", StringComparison.Ordinal) ||
+            (record.RequestBody?.Contains("{{", StringComparison.Ordinal) ?? false))
+            return true;
+
+        foreach (var (_, values) in record.RequestHeaders)
+        {
+            foreach (var value in values)
+            {
+                if (value.Contains("{{", StringComparison.Ordinal))
+                    return true;
+            }
+        }
+
+        return false;
     }
 
     // A line starting with "###" would start a new request block in .http files.

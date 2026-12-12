@@ -167,6 +167,15 @@ public class SafeDefaultsTests
         Assert.Null(provider.GetService<ITrafficStore>());
     }
 
+    [Fact]
+    public void AddHttpLens_DoesNotRegisterHttpContextAccessor()
+    {
+        var services = new ServiceCollection();
+        services.AddHttpLens();
+
+        Assert.DoesNotContain(services, d => d.ServiceType.FullName == "Microsoft.AspNetCore.Http.IHttpContextAccessor");
+    }
+
     // ── A3: body and query redaction ──────────────────────────────────────────
 
     [Fact]
@@ -276,5 +285,153 @@ public class SafeDefaultsTests
         var record = Assert.Single(store.GetAll());
         Assert.Null(record.ResponseBody);
         Assert.Equal(4, record.ResponseBodySizeBytes);
+    }
+
+    // ── Review follow-ups: streaming capture without blocking ─────────────────
+
+    [Fact]
+    public async Task ChunkedJsonLongPoll_ReturnsHeadersImmediately_AndBodyIsFilledInAsRead()
+    {
+        var release = new TaskCompletionSource();
+        var firstChunk = Encoding.UTF8.GetBytes("""{"type":"ADDED"}""");
+        var (client, store) = BuildHandlerClient(new StubHandler(_ =>
+        {
+            var content = new StreamContent(new BlockingStream(firstChunk, release.Task));
+            content.Headers.ContentType = new("application/json");
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+        }));
+        var updated = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        store.OnRecordUpdated += r => updated.TrySetResult(r.ResponseBody);
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        try
+        {
+            using var response = await client.GetAsync("https://k8s.example.com/api/v1/pods?watch=1", HttpCompletionOption.ResponseHeadersRead, cts.Token);
+            var record = Assert.Single(store.GetAll());
+            Assert.Null(record.ResponseBody);
+
+            await using var stream = await response.Content.ReadAsStreamAsync(cts.Token);
+            var buffer = new byte[64];
+            var read = await stream.ReadAsync(buffer, cts.Token);
+            Assert.Equal("""{"type":"ADDED"}""", Encoding.UTF8.GetString(buffer, 0, read));
+
+            release.TrySetResult();
+            Assert.Equal(0, await stream.ReadAsync(buffer, cts.Token));
+
+            Assert.Equal("""{"type":"ADDED"}""", await updated.Task.WaitAsync(cts.Token));
+            Assert.Equal(firstChunk.Length, record.ResponseBodySizeBytes);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public async Task StreamingUpload_ReachesInnerHandlerBeforeBodyCompletes()
+    {
+        var release = new TaskCompletionSource();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstChunk = Encoding.UTF8.GetBytes("""{"password":"hunter2","name":"a"}""");
+        var inner = new DelegateHandler(async (request, ct) =>
+        {
+            entered.TrySetResult();
+            await request.Content!.ReadAsByteArrayAsync(ct);
+            return Ok();
+        });
+        var (client, store) = BuildHandlerClient(inner);
+
+        var content = new StreamContent(new BlockingStream(firstChunk, release.Task));
+        content.Headers.ContentType = new("application/json");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var send = client.PostAsync("https://api.example.com/upload", content, cts.Token);
+
+        try
+        {
+            await entered.Task.WaitAsync(cts.Token);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        await send;
+        var record = Assert.Single(store.GetAll());
+        Assert.Equal("""{"password":"[REDACTED]","name":"a"}""", record.RequestBody);
+        Assert.Equal(firstChunk.Length, record.RequestBodySizeBytes);
+    }
+
+    [Fact]
+    public async Task LargeUnknownLengthRequest_IsNotBufferedBeyondLimit()
+    {
+        var payload = Encoding.UTF8.GetBytes(new string('x', 200_000));
+        long received = 0;
+        var inner = new DelegateHandler(async (request, ct) =>
+        {
+            received = (await request.Content!.ReadAsByteArrayAsync(ct)).Length;
+            return Ok();
+        });
+        var (client, store) = BuildHandlerClient(inner, o => o.MaxBodyCaptureSize = 100);
+
+        var content = new StreamContent(new MemoryStream(payload));
+        content.Headers.ContentType = new("text/plain");
+        await client.PostAsync("https://api.example.com/upload", content);
+
+        Assert.Equal(payload.Length, received);
+        var record = Assert.Single(store.GetAll());
+        Assert.StartsWith(new string('x', 100) + "\n--- TRUNCATED", record.RequestBody);
+    }
+
+    [Fact]
+    public async Task BinaryRequestWithoutContentType_IsNotStoredAsText()
+    {
+        var (client, store) = BuildHandlerClient(new StubHandler(_ => Ok()));
+
+        await client.PostAsync("https://api.example.com/upload", new ByteArrayContent([0x00, 0x01, 0xFF, 0xFE]));
+
+        var record = Assert.Single(store.GetAll());
+        Assert.Null(record.RequestBody);
+        Assert.Equal(4, record.RequestBodySizeBytes);
+    }
+
+    [Fact]
+    public async Task TruncationInsideMultiByteCharacter_DropsThePartialCharacter()
+    {
+        var (client, store) = BuildHandlerClient(new StubHandler(_ => Ok("aaaa€", "text/plain")), o => o.MaxBodyCaptureSize = 5);
+
+        await client.GetStringAsync("https://api.example.com/text");
+
+        var record = Assert.Single(store.GetAll());
+        Assert.StartsWith("aaaa\n--- TRUNCATED", record.ResponseBody);
+        Assert.DoesNotContain('\uFFFD', record.ResponseBody);
+    }
+
+    [Fact]
+    public async Task MaxIntCaptureLimit_CapturesBody()
+    {
+        var (client, store) = BuildHandlerClient(new StubHandler(_ => Ok("hello", "text/plain")), o => o.MaxBodyCaptureSize = int.MaxValue);
+
+        await client.GetStringAsync("https://api.example.com/text");
+
+        Assert.Equal("hello", Assert.Single(store.GetAll()).ResponseBody);
+    }
+
+    [Fact]
+    public async Task UriUserInfo_IsNotStored()
+    {
+        Uri? sentUri = null;
+        var (client, store) = BuildHandlerClient(new StubHandler(r => { sentUri = r.RequestUri; return Ok(); }));
+
+        await client.GetAsync("https://admin:s3cret@api.example.com/x?code=abc");
+
+        Assert.Equal("admin:s3cret", sentUri!.UserInfo);
+        var record = Assert.Single(store.GetAll());
+        Assert.Equal("https://[REDACTED]@api.example.com/x?code=[REDACTED]", record.RequestUri);
+    }
+
+    private sealed class DelegateHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            send(request, cancellationToken);
     }
 }
