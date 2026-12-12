@@ -1,5 +1,8 @@
 using HttpLens.Core.Configuration;
 using HttpLens.Core.Interceptors;
+using HttpLens.Core.LensIntegration;
+using Lens.Abstractions;
+using Lens.Core;
 using HttpLens.Core.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -15,6 +18,8 @@ public static class ServiceCollectionExtensions
     /// <summary>
     /// Adds the HttpLens traffic store, delegating handler, and wires the handler
     /// to every <c>HttpClient</c> registered via <c>IHttpClientFactory</c>.
+    /// Also registers the shared Lens host (<see cref="LensServiceCollectionExtensions.AddLens"/>) and the
+    /// <c>http</c> module, so captured traffic appears in the unified <c>/lens</c> dashboard and Lens exporters.
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <param name="configure">Optional callback to customise <see cref="HttpLensOptions"/>.</param>
@@ -51,6 +56,11 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<DiagnosticInterceptor>();
         services.AddHostedService<DiagnosticInterceptorHostedService>();
         TryAddTrafficHubNotifier(services);
+
+        // Shared Lens host integration.
+        services.AddLens();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<ILensModule, HttpLensModule>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, HttpLensRecorderBridge>());
 
         return services;
     }

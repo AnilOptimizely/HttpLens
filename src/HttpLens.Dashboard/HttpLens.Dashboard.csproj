@@ -3,7 +3,7 @@
 	<TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <PackageId>HttpLens.Dashboard</PackageId>
-    <Description>HttpLens Dashboard — embedded web UI for browsing captured traffic</Description>
+    <Description>HttpLens Dashboard — embedded web UI for browsing captured traffic, plus the unified /lens dashboard (MapLens) for every installed Lens.</Description>
     <IncludeSymbols>true</IncludeSymbols>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
@@ -11,7 +11,7 @@
     <Copyright>Anil Patel 2026</Copyright>
     <RepositoryUrl>https://github.com/AnilOptimizely/HttpLens</RepositoryUrl>
     <PackageProjectUrl>https://github.com/AnilOptimizely/HttpLens/tree/main/src/HttpLens.Dashboard</PackageProjectUrl>
-    <Version>1.3.0.0</Version>
+    <Version>1.4.0.0</Version>
     <RepositoryType>git</RepositoryType>
     <Title>HttpLens.Dashboard</Title>
   </PropertyGroup>
@@ -23,6 +23,7 @@
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="wwwroot/**/*" />
+    <EmbeddedResource Include="Lens/index.html" LogicalName="Lens.Dashboard.index.html" />
   </ItemGroup>
   <ItemGroup>
     <None Include="../../README.HttpLens.Dashboard.md" Pack="true" PackagePath="/README.md" />

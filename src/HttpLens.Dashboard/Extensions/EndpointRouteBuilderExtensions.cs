@@ -25,6 +25,10 @@ public static class EndpointRouteBuilderExtensions
         this IEndpointRouteBuilder endpoints,
         string path = "/_httplens")
     {
+        // MapLens() maps this dashboard automatically; avoid duplicate routes if both are called.
+        if (!Lens.Dashboard.LensEndpointRouteBuilderExtensions.TryMarkMapped(endpoints, "http:" + path.TrimEnd('/')))
+            return endpoints;
+
         // Resolve the authorization policy from current options.
         var optionsMonitor = endpoints.ServiceProvider.GetRequiredService<IOptionsMonitor<HttpLensOptions>>();
         var authorizationPolicy = optionsMonitor.CurrentValue.AuthorizationPolicy;

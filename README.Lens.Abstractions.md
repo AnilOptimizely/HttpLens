@@ -15,6 +15,10 @@ dotnet add package HttpLens.Abstractions
 | Type | Purpose |
 |---|---|
 | `ILensDiagnosticsContributor` | Shared contract for packages that publish diagnostics into a Lens dashboard or host |
+| `ILensModule` | (0.2.0) A diagnostics contributor that gets its own tab in the unified `/lens` dashboard: id, icon, order, optional dashboard URL |
+| `ILensRecorder` / `LensEntry` | (0.2.0) The shared store every Lens writes to: a common entry envelope with module, kind, summary, severity, duration, correlation ID, data and payload |
+| `ILensExporter` | (0.2.0) A sink that receives recorded entries in batches (console, `.lens` file, OpenTelemetry, Seq, custom) |
+| `IRedactionPipeline` / `DefaultRedactionPipeline` | (0.2.0) The shared `[REDACTED]` policy for keys, headers, query strings, and form/JSON bodies |
 | `LensDiagnosticsSnapshot` | Standard snapshot payload for package diagnostics |
 | `LensPackageMetadata` | Shared package identity and display metadata |
 | `IRedactor` / `DefaultRedactor` | Shared redaction abstraction and default implementation |

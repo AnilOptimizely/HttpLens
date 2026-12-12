@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
+    <RollForward>Major</RollForward>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>dotnet-lens</ToolCommandName>
+    <AssemblyName>dotnet-lens</AssemblyName>
+    <RootNamespace>Lens.Tool</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageId>HttpLens.Tool</PackageId>
+    <Description>dotnet lens — offline analysis of .lens diagnostics files exported by the Lens family (HttpLens, JwtLens, …): summary, list, show, and HAR conversion.</Description>
+    <PackageTags>lens;httplens;jwtlens;diagnostics;dotnet-tool;har</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <Authors>Anil Patel</Authors>
+    <Copyright>Anil Patel 2026</Copyright>
+    <RepositoryUrl>https://github.com/AnilOptimizely/HttpLens</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/AnilOptimizely/HttpLens/tree/main/src/HttpLens.Tool</PackageProjectUrl>
+    <Version>1.4.0.0</Version>
+    <RepositoryType>git</RepositoryType>
+    <Title>HttpLens.Tool</Title>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\HttpLens.Core\HttpLens.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="HttpLens.Core.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="../../README.HttpLens.Tool.md" Pack="true" PackagePath="/README.md" />
+  </ItemGroup>
+</Project>

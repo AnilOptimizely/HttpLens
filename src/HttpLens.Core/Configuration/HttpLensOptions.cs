@@ -21,6 +21,14 @@ public sealed class HttpLensOptions
         "X-Api-Key"
     };
 
+    /// <summary>
+    /// When <see langword="true"/>, sensitive header values are replaced entirely with <c>[REDACTED]</c>
+    /// (the Lens family standard) instead of the legacy partial mask that keeps the first and last 4 characters.
+    /// Default: <see langword="false"/> in 1.x for backward compatibility.
+    /// Data in the shared Lens recorder and exporters is always fully redacted.
+    /// </summary>
+    public bool FullyRedactSensitiveHeaders { get; set; }
+
     /// <summary>Whether to capture request bodies. Default: true.</summary>
     public bool CaptureRequestBody { get; set; } = true;
 
