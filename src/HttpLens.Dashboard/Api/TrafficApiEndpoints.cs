@@ -1,9 +1,11 @@
 using HttpLens.Core.Export;
 using HttpLens.Core.Filtering;
 using HttpLens.Core.Storage;
+using Lens.Abstractions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace HttpLens.Dashboard.Api;
 
@@ -84,6 +86,38 @@ public static class TrafficApiEndpoints
             return Results.Text(CSharpExporter.Export(record), "text/plain");
         }).ExcludeFromDescription();
 
+        // GET /api/traffic/{id:guid}/export/http
+        apiGroup.MapGet("/traffic/{id:guid}/export/http", (ITrafficStore store, Guid id) =>
+        {
+            var record = store.GetById(id);
+            if (record is null) return Results.NotFound();
+            return Results.Text(HttpFileExporter.Export(record), "text/plain");
+        }).ExcludeFromDescription();
+
+        // GET /api/lenses — diagnostics snapshots from every registered Lens package.
+        apiGroup.MapGet("/lenses", (HttpContext context) =>
+        {
+            var contributors = context.RequestServices.GetServices<ILensDiagnosticsContributor>();
+            var lenses = contributors.Select(contributor =>
+            {
+                LensDiagnosticsSnapshot? snapshot;
+                string? error = null;
+                try
+                {
+                    snapshot = contributor.GetLatestSnapshot();
+                }
+                catch (Exception ex)
+                {
+                    snapshot = null;
+                    error = ex.GetType().Name;
+                }
+
+                return new LensInfo(contributor.Metadata, snapshot, error);
+            }).ToList();
+
+            return Results.Ok(lenses);
+        }).ExcludeFromDescription();
+
         // GET /api/traffic/export/har?ids=guid1,guid2,...
         apiGroup.MapGet("/traffic/export/har", (ITrafficStore store, string? ids) =>
         {
@@ -109,4 +143,10 @@ public static class TrafficApiEndpoints
 
         return apiGroup;
     }
+
+    /// <summary>A Lens package entry returned by <c>GET {basePath}/api/lenses</c>.</summary>
+    /// <param name="Metadata">The contributor's package metadata.</param>
+    /// <param name="Snapshot">The latest snapshot, or <see langword="null"/> if none has been captured.</param>
+    /// <param name="Error">The exception type name when the contributor threw while producing a snapshot.</param>
+    internal sealed record LensInfo(LensPackageMetadata Metadata, LensDiagnosticsSnapshot? Snapshot, string? Error);
 }

@@ -19,8 +19,9 @@ dotnet add package HttpLens.Abstractions
 | `ILensRecorder` / `LensEntry` | (0.2.0) The shared store every Lens writes to: a common entry envelope with module, kind, summary, severity, duration, correlation ID, data and payload |
 | `ILensExporter` | (0.2.0) A sink that receives recorded entries in batches (console, `.lens` file, OpenTelemetry, Seq, custom) |
 | `IRedactionPipeline` / `DefaultRedactionPipeline` | (0.2.0) The shared `[REDACTED]` policy for keys, headers, query strings, and form/JSON bodies |
-| `LensDiagnosticsSnapshot` | Standard snapshot payload for package diagnostics |
-| `LensPackageMetadata` | Shared package identity and display metadata |
+| `LensDiagnosticsSnapshot` | Standard snapshot payload for package diagnostics: key-value `Data`, `EventCount`, and optional structured `Sections` (0.2+) |
+| `LensSection` | A titled table (`Title`, `Columns`, `Rows`) inside a snapshot; values must already be redacted (0.2+) |
+| `LensPackageMetadata` | Shared package identity and display metadata, including an optional relative `DetailsPath` to the package's own detail page or API (0.2+) |
 | `IRedactor` / `DefaultRedactor` | Shared redaction abstraction and default implementation |
 | `EnvironmentGuard` | Shared environment matching helper |
 

@@ -1,85 +1,91 @@
 # HttpLens Security Guide
 
-HttpLens follows a **"secure by default for production, zero-config for development"** philosophy. All security layers are opt-in — existing users who don't configure security see zero behavior change.
+Since 2.0, HttpLens is **safe by default**. With no configuration it only captures traffic and maps the dashboard in the `Development` environment, never stores credentials, and refuses to expose an unauthenticated dashboard anywhere else. Every relaxation is an explicit opt-in.
 
 ## Security Architecture
 
 ```
-Request → AllowedEnvironments (registration-time)
-        → IsEnabled Guard (404)
+Startup → Environment guard (AllowedEnvironments / AllowAllEnvironments)
+        → Unauthenticated-dashboard check (throws outside Development without ApiKey / AuthorizationPolicy)
+Request → IsEnabled Guard (404)
         → IP Allowlist (403)
-        → API Key Auth (401)
+        → API Key Auth (401, API and hub only)
         → ASP.NET Core Authorization Policy (401/403)
         → Endpoint Handler
 ```
 
-Each layer short-circuits — if `IsEnabled = false`, the IP check never runs; if the IP check fails, the API key check never runs; and so on.
+Each request layer short-circuits — if `IsEnabled = false`, the IP check never runs; if the IP check fails, the API key check never runs; and so on.
+
+## Defaults at a glance
+
+| Concern | 2.0 default |
+|---|---|
+| Environments | `Development` only (`AllowedEnvironments = []`). No `IHostEnvironment` registered → nothing captured. |
+| Dashboard outside Development | `MapHttpLensDashboard()` throws unless `ApiKey` or `AuthorizationPolicy` is set; re-checked per request (404 if the key is removed by a reload) |
+| API key transport | `X-HttpLens-Key` header for the JSON API; `?key=` accepted only by the SignalR hub |
+| API key comparison | SHA-256 + `CryptographicOperations.FixedTimeEquals` (constant time) |
+| Sensitive headers | Stored as `[REDACTED]` (`Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`, `X-Api-Key`) |
+| Sensitive body fields | JSON properties / form fields such as `access_token`, `refresh_token`, `id_token`, `client_secret`, `password` stored as `[REDACTED]` |
+| Sensitive query parameters | `code`, `access_token`, `api_key`, `key`, `sig`, … stored as `[REDACTED]` |
+| Streaming / binary bodies | Never captured or buffered (`text/event-stream`, NDJSON, images, `application/octet-stream`, …) |
 
 ## Security Layers
+
+### Environment Guard (`AllowedEnvironments`, `AllowAllEnvironments`)
+
+`AllowedEnvironments` lists the host environments in which HttpLens is active. **When empty (the default) only `Development` is allowed.** Set `AllowAllEnvironments = true` to opt out of the guard entirely.
+
+The guard is applied in every place HttpLens can act:
+
+- `AddHttpLens(IHostEnvironment, ...)` registers nothing when the environment is not allowed. The decision uses only the values set inside the `configure` callback; options bound elsewhere (for example a separate `services.Configure<HttpLensOptions>(...)` or appsettings binding outside the callback) are not seen. Bind configuration inside the callback, or use the non-environment overload, which evaluates the guard when the handler is attached.
+- `AddHttpLens(...)` always registers services, but only attaches the capture handler to `IHttpClientFactory` clients and only starts the `DiagnosticListener` interceptor when the registered `IHostEnvironment` is allowed. With no `IHostEnvironment` registered (e.g. a bare `ServiceCollection`), capture is off unless `AllowAllEnvironments = true`.
+- `MapHttpLensDashboard()` maps nothing when the environment is not allowed, so every dashboard route returns 404.
+
+```csharp
+// Development (default)
+builder.Services.AddHttpLens();
+
+// Development + Staging
+builder.Services.AddHttpLens(options =>
+{
+    options.AllowedEnvironments.AddRange(["Development", "Staging"]);
+    options.ApiKey = builder.Configuration["HttpLens:ApiKey"];
+});
+
+// Everywhere (escape hatch)
+builder.Services.AddHttpLens(options =>
+{
+    options.AllowAllEnvironments = true;
+    options.AuthorizationPolicy = "HttpLensAccess";
+});
+```
+
+> **Note:** The environment guard is evaluated at startup. Changing `AllowedEnvironments` at runtime (e.g. via `appsettings.json` reload) has no effect — the app must be restarted.
+
+### No unauthenticated dashboard outside Development
+
+When the dashboard is allowed in a non-Development environment, `MapHttpLensDashboard()` throws `InvalidOperationException` at startup unless `ApiKey` or `AuthorizationPolicy` is configured. This prevents shipping an open dashboard (including `DELETE /api/traffic`) by accident.
 
 ### Master Switch (`IsEnabled`)
 
 Controls whether HttpLens is active at all. When `false`, the delegating handler becomes a pass-through (no traffic is captured) and all dashboard/API routes return 404.
 
-`IsEnabled` is backed by `IOptionsMonitor<HttpLensOptions>`, so it reloads at runtime when `reloadOnChange: true` is set on the configuration source. Changing the value in `appsettings.json` takes effect immediately — no restart required.
-
-**`appsettings.Development.json`:**
-
-```json
-{
-  "HttpLens": { "IsEnabled": true }
-}
-```
-
-**`appsettings.Production.json`:**
-
-```json
-{
-  "HttpLens": { "IsEnabled": false }
-}
-```
-
-**`Program.cs`:**
+`IsEnabled` is backed by `IOptionsMonitor<HttpLensOptions>`, so it reloads at runtime when `reloadOnChange: true` is set on the configuration source.
 
 ```csharp
 builder.Services.AddHttpLens(options =>
     builder.Configuration.GetSection("HttpLens").Bind(options));
 ```
 
----
-
-### Environment Guard (`AllowedEnvironments`)
-
-`AllowedEnvironments` is evaluated **once at registration time** using the `AddHttpLens(IHostEnvironment, ...)` overload. When the current environment is not in the list, `AddHttpLens` returns immediately without registering any services — zero overhead, zero routes.
-
-```csharp
-builder.Services.AddHttpLens(builder.Environment, options =>
-{
-    options.AllowedEnvironments.AddRange(["Development", "Staging"]);
-});
-```
-
-Because `ITrafficStore` is not registered when the environment is excluded, guard `MapHttpLensDashboard()` with a null check:
-
-```csharp
-if (app.Services.GetService<ITrafficStore>() != null)
-    app.MapHttpLensDashboard();
-```
-
-> **Note:** `AllowedEnvironments` is a registration-time check only. Changing it at runtime (e.g. via `appsettings.json` reload) has no effect — the app must be restarted to re-evaluate it.
-
----
-
 ### API Key (`ApiKey`)
 
-When `ApiKey` is set to a non-empty string, every request to the dashboard and API must include the correct key either as:
+When `ApiKey` is set to a non-empty string:
 
-- The `X-HttpLens-Key` request header (checked first), or
-- The `?key=` query parameter (fallback).
+- Every JSON API request must send the key in the `X-HttpLens-Key` header. `?key=` on the API is **rejected**, so keys do not end up in access logs, browser history or `Referer` headers.
+- The SignalR hub (`{DashboardPath}/hub`) also accepts `?key=`, because browsers cannot set custom headers on WebSocket / Server-Sent Events connections.
+- The static SPA shell (HTML/JS/CSS, no traffic data) is served without the key so the browser can load it.
 
-Requests that omit or provide the wrong key receive a `401 Unauthorized` response with a JSON error body.
-
-**`Program.cs`:**
+Requests that omit or provide the wrong key receive `401 Unauthorized` with a JSON error body. Keys are compared in constant time.
 
 ```csharp
 builder.Services.AddHttpLens(options =>
@@ -88,25 +94,15 @@ builder.Services.AddHttpLens(options =>
 });
 ```
 
-**Access the dashboard:**
+Open the dashboard once with `/_httplens?key=my-secret-key`. The SPA moves the key into `sessionStorage`, removes it from the address bar and sends it as `X-HttpLens-Key` on every API call.
 
-```
-/_httplens?key=my-secret-key
-```
-
-The embedded SPA automatically reads `?key=` from the page URL on load, stores it in `sessionStorage`, and injects it as an `X-HttpLens-Key` header on every subsequent API call. If a `401` response is received, the UI surfaces a clear message guiding the user to provide the correct key.
-
-> **Note:** `ApiKey` uses `string.IsNullOrEmpty` — setting it to an empty string is treated the same as `null` (no authentication required).
+> **Note:** an empty `ApiKey` is treated the same as `null` (no key required) **in Development only**. Outside Development, if `ApiKey` becomes empty at runtime (for example a configuration reload removes it) and no `AuthorizationPolicy` was mapped, the API and SignalR hub return 404 instead of opening up.
 
 `ApiKey` supports runtime reloading via `IOptionsMonitor<T>`.
 
----
-
 ### IP Allowlist (`AllowedIpRanges`)
 
-Restricts dashboard access to a list of IP addresses or CIDR ranges. When empty (the default), all IP addresses are allowed.
-
-Supported formats:
+Restricts dashboard access (SPA, API and hub) to a list of IP addresses or CIDR ranges. When empty (the default), all IP addresses are allowed.
 
 | Format | Example |
 |---|---|
@@ -115,237 +111,117 @@ Supported formats:
 | IPv4 CIDR | `10.0.0.0/8`, `192.168.1.0/24` |
 | IPv6 CIDR | `::1/128` |
 
-IPv4-mapped IPv6 addresses (e.g. `::ffff:127.0.0.1`) are automatically normalised to their IPv4 equivalents before matching, so adding `127.0.0.1` to the allowlist covers both `127.0.0.1` and `::ffff:127.0.0.1`.
+IPv4-mapped IPv6 addresses (e.g. `::ffff:127.0.0.1`) are normalised to IPv4 before matching.
 
 ```csharp
 builder.Services.AddHttpLens(options =>
 {
-    options.AllowedIpRanges.AddRange(["127.0.0.1", "::1", "10.0.0.0/8", "192.168.1.0/24"]);
+    options.AllowedIpRanges.AddRange(["127.0.0.1", "::1", "10.0.0.0/8"]);
 });
 ```
 
-Requests from IPs not in the allowlist receive `403 Forbidden`.
-
-`AllowedIpRanges` supports runtime reloading via `IOptionsMonitor<T>`.
-
----
+Requests from IPs not in the allowlist receive `403 Forbidden`. `AllowedIpRanges` supports runtime reloading.
 
 ### Authorization Policy (`AuthorizationPolicy`)
 
-Applies a named ASP.NET Core authorization policy to all HttpLens routes. The policy must be registered in the host application via `AddAuthorization()` before `MapHttpLensDashboard()` is called.
+Applies a named ASP.NET Core authorization policy to all HttpLens routes (SPA, API and hub). The policy must be registered via `AddAuthorization()`.
 
 ```csharp
-builder.Services.AddAuthentication("Bearer")
-    .AddJwtBearer(/* configure JWT */);
-
 builder.Services.AddAuthorization(options =>
-{
-    options.AddPolicy("HttpLensAccess", policy =>
-        policy.RequireRole("Admin"));
-});
+    options.AddPolicy("HttpLensAccess", policy => policy.RequireRole("Admin")));
 
 builder.Services.AddHttpLens(options =>
-{
-    options.AuthorizationPolicy = "HttpLensAccess";
-});
-```
-
-When the policy is not satisfied, ASP.NET Core returns `401 Unauthorized` or `403 Forbidden` depending on whether the user is authenticated.
-
-> **Note:** `AuthorizationPolicy` is read at `MapHttpLensDashboard()` call time and is not reloaded at runtime.
-
----
-
-## Layered Security Combinations
-
-### Development only (environment guard)
-
-Automatically skips all registration in Production — zero overhead:
-
-```csharp
-builder.Services.AddHttpLens(builder.Environment, options =>
-{
-    options.AllowedEnvironments.AddRange(["Development"]);
-});
-
-if (app.Services.GetService<ITrafficStore>() != null)
-    app.MapHttpLensDashboard();
-```
-
-### API key + IP allowlist (shared environments)
-
-Protect a staging dashboard accessible only from the office network:
-
-```csharp
-builder.Services.AddHttpLens(options =>
-{
-    options.ApiKey = "staging-secret";
-    options.AllowedIpRanges.AddRange(["10.0.0.0/8", "192.168.0.0/16"]);
-});
-```
-
-### Full stack (all layers combined)
-
-```csharp
-builder.Services.AddAuthentication("Bearer")
-    .AddJwtBearer(/* configure JWT */);
-
-builder.Services.AddAuthorization(options =>
-{
-    options.AddPolicy("HttpLensAccess", policy =>
-        policy.RequireRole("Admin"));
-});
-
-builder.Services.AddHttpLens(builder.Environment, options =>
 {
     options.AllowedEnvironments.AddRange(["Development", "Staging"]);
-    options.ApiKey = "my-secret";
-    options.AllowedIpRanges.AddRange(["127.0.0.1", "10.0.0.0/8"]);
     options.AuthorizationPolicy = "HttpLensAccess";
 });
-
-if (app.Services.GetService<ITrafficStore>() != null)
-    app.MapHttpLensDashboard();
 ```
 
-### `appsettings.json` binding pattern
+> **Note:** `AuthorizationPolicy` is read when `MapHttpLensDashboard()` is called and is not reloaded at runtime.
 
-Store all options in configuration so they can be changed without redeploying:
+### Redaction (`SensitiveHeaders`, `SensitiveBodyKeys`, `SensitiveQueryKeys`)
 
-```json
-{
-  "HttpLens": {
-    "IsEnabled": true,
-    "ApiKey": "my-secret-key",
-    "AllowedEnvironments": ["Development", "Staging"],
-    "AllowedIpRanges": ["127.0.0.1", "::1", "10.0.0.0/8"]
-  }
-}
-```
+HttpLens never stores credentials. Before a record is stored:
+
+- Values of `SensitiveHeaders` are replaced with `[REDACTED]`.
+- JSON bodies (`application/json`, `text/json`, `*+json`) are parsed and the values of any property in `SensitiveBodyKeys` — at any depth, including inside arrays — are replaced with `[REDACTED]`. Truncated JSON falls back to a best-effort pattern scan.
+- `application/x-www-form-urlencoded` bodies have matching field values redacted.
+- Query parameters in `SensitiveQueryKeys` are redacted in the stored request URI.
+
+All matching is case-insensitive and uses `Lens.Abstractions.IRedactor`. The application itself always receives the real, unmodified response. Add your own keys as needed:
 
 ```csharp
-// Read AllowedEnvironments before AddHttpLens so the env check sees the correct value
-var allowedEnvs = builder.Configuration
-    .GetSection("HttpLens:AllowedEnvironments")
-    .Get<List<string>>() ?? [];
-
-builder.Services.AddHttpLens(builder.Environment, opts =>
+builder.Services.AddHttpLens(options =>
 {
-    builder.Configuration.GetSection("HttpLens").Bind(opts);
-    opts.AllowedEnvironments = allowedEnvs;
+    options.SensitiveHeaders.Add("X-Tenant-Secret");
+    options.SensitiveBodyKeys.Add("ssn");
+    options.SensitiveQueryKeys.Add("session");
 });
 ```
 
----
+Redaction carries through to every export (cURL, C#, `.http`, HAR).
 
 ## Middleware Execution Order
 
-Security checks are applied automatically inside `MapHttpLensDashboard()`. No `UseMiddleware` calls are needed in your `Program.cs`:
+Security checks are applied automatically inside `MapHttpLensDashboard()`. No `UseMiddleware` calls are needed:
 
-| Order | Middleware | Trigger condition | Response |
+| Order | Check | Trigger condition | Response |
 |---|---|---|---|
-| 1 | `EnabledGuardMiddleware` | `IsEnabled = false` | 404 Not Found |
-| 2 | `IpAllowlistMiddleware` | Client IP not in `AllowedIpRanges` | 403 Forbidden |
-| 3 | `ApiKeyAuthMiddleware` | Key missing or wrong | 401 Unauthorized (JSON body) |
+| 1 | Enabled guard | `IsEnabled = false` | 404 Not Found |
+| 2 | IP allowlist | Client IP not in `AllowedIpRanges` | 403 Forbidden |
+| 3 | API key (API and hub only) | Key missing or wrong | 401 Unauthorized (JSON body) |
 | 4 | Authorization policy | Policy not satisfied | 401 / 403 (ASP.NET Core) |
 | 5 | Endpoint handler | — | 200 OK |
 
-Earlier layers short-circuit — if `IsEnabled = false`, the IP check never runs.
-
----
-
 ## Runtime Configuration
-
-Options backed by `IOptionsMonitor<T>` reload automatically when the underlying `IConfiguration` changes (requires `reloadOnChange: true` on the config source):
 
 | Option | Reload support |
 |---|---|
 | `IsEnabled` | ✅ Runtime reload |
-| `ApiKey` | ✅ Runtime reload |
+| `ApiKey` | ✅ Runtime reload (removing it outside Development fails closed with 404) |
 | `AllowedIpRanges` | ✅ Runtime reload |
-| `AllowedEnvironments` | ❌ Registration-time only |
+| `SensitiveHeaders` / `SensitiveBodyKeys` / `SensitiveQueryKeys` | ✅ Runtime reload |
+| `AllowedEnvironments` / `AllowAllEnvironments` | ❌ Startup only |
 | `AuthorizationPolicy` | ❌ `MapHttpLensDashboard()` time only |
-
-To enable runtime reload for JSON configuration:
-
-```csharp
-builder.Configuration.AddJsonFile("appsettings.json", optional: false, reloadOnChange: true);
-```
-
----
-
-## Frontend API Key Handling
-
-`traffic-api.service.ts` (the embedded SPA's API service) handles API key propagation transparently:
-
-1. **On load** — reads `?key=` from the current page URL.
-2. **Stores** the key in `sessionStorage` under `httplens_api_key`.
-3. **Injects** the key as an `X-HttpLens-Key` header on every `fetch` call to the API.
-4. **On 401** — surfaces a clear error message in the UI, guiding the user to reload the page with `?key=<your-key>`.
-
-This means users only need to pass the key once in the URL; subsequent navigation within the SPA works without repeating it.
-
----
 
 ## Testing Security
 
-Use `TestServer` and `host.GetTestClient()` for integration tests:
+`TestServer` hosts default to the **Production** environment, so HttpLens is inactive in them unless you set the environment:
 
 ```csharp
-private static IHostBuilder CreateHost(Action<HttpLensOptions>? configure = null)
-{
-    return new HostBuilder()
-        .ConfigureWebHost(web =>
+private static IHostBuilder CreateHost(Action<HttpLensOptions>? configure = null) =>
+    new HostBuilder().ConfigureWebHost(web =>
+    {
+        web.UseTestServer();
+        web.UseEnvironment("Development");
+        web.ConfigureServices(services =>
         {
-            web.UseTestServer();
-            web.ConfigureServices(services =>
-            {
-                services.AddRouting();
-                services.AddHttpLens(configure);
-            });
-            web.Configure(app =>
-            {
-                app.UseRouting();
-                app.UseEndpoints(endpoints => endpoints.MapHttpLensDashboard());
-            });
+            services.AddRouting();
+            services.AddHttpLens(configure);
         });
-}
+        web.Configure(app =>
+        {
+            app.UseRouting();
+            app.UseEndpoints(endpoints => endpoints.MapHttpLensDashboard());
+        });
+    });
 
 [Fact]
 public async Task ApiKey_MissingKey_Returns401()
 {
     using var host = await CreateHost(o => o.ApiKey = "secret").StartAsync();
-    var client = host.GetTestClient();
-    var response = await client.GetAsync("/_httplens");
+    var response = await host.GetTestClient().GetAsync("/_httplens/api/traffic");
     Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
-    await host.StopAsync();
 }
 ```
-
-For IP allowlist tests, set `RemoteIpAddress` on the test server connection:
-
-```csharp
-var testServer = host.GetTestServer();
-testServer.BaseAddress = new Uri("http://localhost");
-var context = await testServer.SendAsync(ctx =>
-{
-    ctx.Connection.RemoteIpAddress = IPAddress.Parse("192.168.1.100");
-    ctx.Request.Method = "GET";
-    ctx.Request.Path = "/_httplens";
-});
-Assert.Equal(403, context.Response.StatusCode);
-```
-
-The test suite ships with 135 automated tests covering all security layers, layered combinations, middleware execution order, and edge cases.
-
----
 
 ## Troubleshooting
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| Dashboard returns 404 | `IsEnabled = false` or `AllowedEnvironments` excludes current env | Check `IsEnabled` in options/config; verify `AllowedEnvironments` includes the current `ASPNETCORE_ENVIRONMENT` value |
-| Dashboard returns 401 | `ApiKey` is configured but not provided | Add `?key=<your-key>` to the URL, or set the `X-HttpLens-Key` request header |
-| Dashboard returns 403 | `AllowedIpRanges` is configured and client IP is not in the list | Add the client IP (or its CIDR range) to `AllowedIpRanges`; note that localhost may appear as `::1` over IPv6 |
-| App crashes at startup with policy error | `AuthorizationPolicy` names a policy that is not registered | Ensure `AddAuthorization(o => o.AddPolicy(...))` is called before `MapHttpLensDashboard()` |
-| Options not reloading at runtime | `reloadOnChange` is not enabled on the config source | Add `reloadOnChange: true` to `AddJsonFile(...)` |
+| Dashboard returns 404 / nothing captured | Not running in `Development`, `IsEnabled = false`, or `AllowedEnvironments` excludes the environment | Check `ASPNETCORE_ENVIRONMENT`; add it to `AllowedEnvironments` or set `AllowAllEnvironments = true` |
+| `InvalidOperationException` at startup mentioning `ApiKey` | Dashboard allowed outside Development without authentication | Set `ApiKey` or `AuthorizationPolicy` |
+| API returns 401 | `ApiKey` configured but not sent in the header | Open the dashboard with `?key=<your-key>` once, or send `X-HttpLens-Key` |
+| Dashboard returns 403 | Client IP not in `AllowedIpRanges` | Add the client IP or CIDR range; localhost may appear as `::1` |
+| App crashes at startup with policy error | `AuthorizationPolicy` names an unregistered policy | Register it with `AddAuthorization(o => o.AddPolicy(...))` |
+| Response body shows `[REDACTED]` | The field is in `SensitiveBodyKeys` | Intended; remove the key from the set only if the value is not a secret |

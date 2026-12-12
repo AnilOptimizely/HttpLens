@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>ErrorLens</PackageId>
+    <Title>ErrorLens</Title>
+    <Description>[Placeholder] Error response diagnostics (exception handler, ProblemDetails, status code) for ASP.NET Core applications. Part of the Lens family for .NET.</Description>
+  </PropertyGroup>
+</Project>

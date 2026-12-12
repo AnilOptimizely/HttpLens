@@ -94,6 +94,39 @@ public sealed class SqliteTrafficStore(IOptions<HttpLensOptions> options) : ITra
     }
 
     /// <inheritdoc />
+    public event Action<HttpTrafficRecord>? OnRecordUpdated;
+
+    /// <inheritdoc />
+    public void Update(HttpTrafficRecord record)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+
+        int affected;
+        lock (_sync)
+        {
+            EnsureInitialized();
+            using var connection = CreateConnection();
+            using var command = connection.CreateCommand();
+            command.CommandText =
+                """
+                UPDATE TrafficRecords
+                SET RequestBody = @RequestBody, RequestBodySizeBytes = @RequestBodySizeBytes,
+                    ResponseBody = @ResponseBody, ResponseBodySizeBytes = @ResponseBodySizeBytes
+                WHERE Id = @Id;
+                """;
+            command.Parameters.AddWithValue("@Id", record.Id.ToString("D", CultureInfo.InvariantCulture));
+            command.Parameters.AddWithValue("@RequestBody", (object?)record.RequestBody ?? DBNull.Value);
+            command.Parameters.AddWithValue("@RequestBodySizeBytes", (object?)record.RequestBodySizeBytes ?? DBNull.Value);
+            command.Parameters.AddWithValue("@ResponseBody", (object?)record.ResponseBody ?? DBNull.Value);
+            command.Parameters.AddWithValue("@ResponseBodySizeBytes", (object?)record.ResponseBodySizeBytes ?? DBNull.Value);
+            affected = command.ExecuteNonQuery();
+        }
+
+        if (affected > 0)
+            OnRecordUpdated?.Invoke(record);
+    }
+
+    /// <inheritdoc />
     public IReadOnlyList<HttpTrafficRecord> GetAll()
     {
         lock (_sync)

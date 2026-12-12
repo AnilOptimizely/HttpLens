@@ -5,49 +5,36 @@ namespace HttpLens.Core.Tests;
 
 public class SensitiveHeaderMaskerTests
 {
-    [Fact]
-    public void MasksAuthorizationHeaderValueCorrectly()
+    [Theory]
+    [InlineData("Bearer fake-test-token-value-for-unit-testing")]
+    [InlineData("abc")]
+    [InlineData("12345678")]
+    [InlineData("")]
+    public void MasksSensitiveValuesEntirely_WithoutLeakingAnyCharacters(string value)
     {
         var headers = new Dictionary<string, string[]>
         {
-            ["Authorization"] = ["Bearer fake-test-token-value-for-unit-testing"]
+            ["Authorization"] = [value]
         };
         var sensitive = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Authorization" };
 
         var result = SensitiveHeaderMasker.Mask(headers, sensitive);
 
-        var masked = result["Authorization"][0];
-        Assert.StartsWith("Bear", masked);
-        Assert.EndsWith("ting", masked);
-        Assert.Contains("••••••••", masked);
+        Assert.Equal("[REDACTED]", result["Authorization"][0]);
     }
 
     [Fact]
-    public void MasksShortValuesEntirely()
+    public void MasksEveryValueOfAMultiValueHeader()
     {
         var headers = new Dictionary<string, string[]>
         {
-            ["X-Api-Key"] = ["abc"]
+            ["Set-Cookie"] = ["session=abc123", "csrf=def456"]
         };
-        var sensitive = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "X-Api-Key" };
+        var sensitive = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Set-Cookie" };
 
         var result = SensitiveHeaderMasker.Mask(headers, sensitive);
 
-        Assert.Equal("••••••••", result["X-Api-Key"][0]);
-    }
-
-    [Fact]
-    public void MasksExactlyEightCharValuesEntirely()
-    {
-        var headers = new Dictionary<string, string[]>
-        {
-            ["Authorization"] = ["12345678"]
-        };
-        var sensitive = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Authorization" };
-
-        var result = SensitiveHeaderMasker.Mask(headers, sensitive);
-
-        Assert.Equal("••••••••", result["Authorization"][0]);
+        Assert.Equal(new[] { "[REDACTED]", "[REDACTED]" }, result["Set-Cookie"]);
     }
 
     [Fact]
@@ -63,7 +50,7 @@ public class SensitiveHeaderMaskerTests
         var result = SensitiveHeaderMasker.Mask(headers, sensitive);
 
         Assert.Equal("application/json", result["Content-Type"][0]);
-        Assert.Contains("••••••••", result["Authorization"][0]);
+        Assert.Equal("[REDACTED]", result["Authorization"][0]);
     }
 
     [Fact]
@@ -77,6 +64,6 @@ public class SensitiveHeaderMaskerTests
 
         var result = SensitiveHeaderMasker.Mask(headers, sensitive);
 
-        Assert.Contains("••••••••", result["authorization"][0]);
+        Assert.Equal("[REDACTED]", result["authorization"][0]);
     }
 }

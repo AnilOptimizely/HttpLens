@@ -35,4 +35,11 @@ public sealed class LensPackageMetadata
     /// Optional version string of the installed package.
     /// </summary>
     public string? Version { get; init; }
+
+    /// <summary>
+    /// Optional path, relative to the dashboard base path (e.g., <c>"jwtlens"</c> or <c>"api/jwtlens/details"</c>),
+    /// of the package's own detail page or API. Dashboards link to it only when it is a relative path; absolute URLs
+    /// and scripts are ignored.
+    /// </summary>
+    public string? DetailsPath { get; init; }
 }

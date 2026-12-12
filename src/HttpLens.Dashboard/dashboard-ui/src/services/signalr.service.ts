@@ -35,6 +35,10 @@ export class SignalRService {
       store.prependRecord(record);
     });
 
+    this.connection.on('RecordUpdated', (record: HttpTrafficRecord) => {
+      store.updateRecord(record);
+    });
+
     this.connection.onreconnecting(() => {
       store.setConnectionStatus('reconnecting');
       store.setConnectionMode('signalr');

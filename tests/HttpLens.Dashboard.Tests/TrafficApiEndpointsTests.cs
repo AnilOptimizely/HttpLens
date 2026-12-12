@@ -22,6 +22,7 @@ public class TrafficApiEndpointsTests : IAsyncLifetime
             .ConfigureWebHost(web =>
             {
                 web.UseTestServer();
+                web.UseEnvironment("Development");
                 web.ConfigureServices(services =>
                 {
                     services.Configure<HttpLensOptions>(_ => { });

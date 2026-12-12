@@ -1,4 +1,4 @@
-﻿using HttpLens.Core.Configuration;
+using HttpLens.Core.Configuration;
 using HttpLens.Core.Extensions;
 using HttpLens.Core.Storage;
 using HttpLens.Dashboard.Extensions;
@@ -74,6 +74,7 @@ namespace HttpLens.Dashboard.Tests.Helpers
                 .ConfigureWebHost(web =>
                 {
                     web.UseTestServer();
+                    web.UseEnvironment("Development");
                     web.ConfigureServices(services =>
                     {
                         services.Configure<HttpLensOptions>(opts =>
@@ -126,6 +127,7 @@ namespace HttpLens.Dashboard.Tests.Helpers
                 .ConfigureWebHost(web =>
                 {
                     web.UseTestServer();
+                    web.UseEnvironment("Development");
                     web.ConfigureServices(services =>
                     {
                         services.Configure<HttpLensOptions>(opts =>
@@ -173,6 +175,7 @@ namespace HttpLens.Dashboard.Tests.Helpers
                         // Override the RemoteIpAddress for all test requests.
                         o.AllowSynchronousIO = true;
                     });
+                    web.UseEnvironment("Development");
                     web.ConfigureServices(services =>
                     {
                         services.Configure<HttpLensOptions>(opts =>
@@ -223,6 +226,7 @@ namespace HttpLens.Dashboard.Tests.Helpers
                 .ConfigureWebHost(web =>
                 {
                     web.UseTestServer();
+                    web.UseEnvironment("Development");
                     web.ConfigureServices(services =>
                     {
                         services.Configure<HttpLensOptions>(opts =>
@@ -315,6 +319,7 @@ namespace HttpLens.Dashboard.Tests.Helpers
                 .ConfigureWebHost(web =>
                 {
                     web.UseTestServer();
+                    web.UseEnvironment("Development");
                     web.ConfigureServices(services =>
                     {
                         services.Configure<HttpLensOptions>(opts =>
@@ -362,6 +367,7 @@ namespace HttpLens.Dashboard.Tests.Helpers
                 .ConfigureWebHost(web =>
                 {
                     web.UseTestServer();
+                    web.UseEnvironment("Development");
                     web.ConfigureServices(services =>
                     {
                         // Zero-config: just AddHttpLens() with no parameters
@@ -395,6 +401,7 @@ namespace HttpLens.Dashboard.Tests.Helpers
                 .ConfigureWebHost(web =>
                 {
                     web.UseTestServer();
+                    web.UseEnvironment("Development");
                     web.ConfigureServices(services =>
                     {
                         services.AddHttpLens(configure);
@@ -425,6 +432,7 @@ namespace HttpLens.Dashboard.Tests.Helpers
                 .ConfigureWebHost(web =>
                 {
                     web.UseTestServer();
+                    web.UseEnvironment("Development");
                     web.ConfigureServices(services =>
                     {
                         services.AddSingleton<IOptionsMonitor<HttpLensOptions>>(
@@ -461,6 +469,7 @@ namespace HttpLens.Dashboard.Tests.Helpers
                 .ConfigureWebHost(web =>
                 {
                     web.UseTestServer();
+                    web.UseEnvironment("Development");
                     web.ConfigureServices(services =>
                     {
                         services.AddAuthentication("Test")

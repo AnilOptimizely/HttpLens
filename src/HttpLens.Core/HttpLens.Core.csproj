@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <PackageId>HttpLens.Core</PackageId>
     <Description>HttpLens Core — HttpClient interception, traffic storage, and the shared Lens host (AddLens, recorder, redaction, exporters)</Description>
@@ -11,7 +11,7 @@
     <Copyright>Anil Patel 2026</Copyright>
     <RepositoryUrl>https://github.com/AnilOptimizely/HttpLens</RepositoryUrl>
     <PackageProjectUrl>https://github.com/AnilOptimizely/HttpLens/tree/main/src/HttpLens.Core</PackageProjectUrl>
-    <Version>1.4.0.0</Version>
+    <Version>2.0.0</Version>
     <RepositoryType>git</RepositoryType>
     <Title>HttpLens.Core</Title>
   </PropertyGroup>

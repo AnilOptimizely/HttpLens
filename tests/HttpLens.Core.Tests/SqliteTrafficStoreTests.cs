@@ -95,6 +95,25 @@ public sealed class SqliteTrafficStoreTests
     }
 
     [Fact]
+    public void Update_PersistsDeferredBodiesAndRaisesEvent()
+    {
+        var store = CreateStore();
+        var record = CreateRecord();
+        store.Add(record);
+        HttpTrafficRecord? raised = null;
+        store.OnRecordUpdated += r => raised = r;
+
+        record.ResponseBody = "late body";
+        record.ResponseBodySizeBytes = 9;
+        store.Update(record);
+
+        var found = store.GetById(record.Id);
+        Assert.Equal("late body", found!.ResponseBody);
+        Assert.Equal(9, found.ResponseBodySizeBytes);
+        Assert.Same(record, raised);
+    }
+
+    [Fact]
     public void GetByRetryGroupId_GroupExists_ReturnsOnlyMatchingRecords()
     {
         var store = CreateStore();
