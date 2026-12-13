@@ -31,7 +31,7 @@ The shared contracts (namespace and assembly `Lens.Abstractions`) are published 
 
 ## Confirmation
 
-All reserved package IDs listed above have placeholder packages published as version `0.0.1-placeholder`.
+All reserved package IDs listed above have placeholder packages published as version `0.0.1-placeholder`. Placeholders are published with the manual `Publish placeholders` workflow via nuget.org Trusted Publishing; see [placeholders/PUBLISHING.md](../placeholders/PUBLISHING.md).
 
 ## Naming and branding direction
 
