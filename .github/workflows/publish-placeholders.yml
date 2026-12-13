@@ -1,0 +1,65 @@
+name: Publish placeholders
+
+# Manual only. Publishes the 0.0.1-placeholder packages under placeholders/
+# to nuget.org via Trusted Publishing. See placeholders/PUBLISHING.md.
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Pack and upload artifacts only; skip NuGet login and push'
+        type: boolean
+        default: true
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Pack placeholders
+        run: |
+          set -euo pipefail
+          shopt -s globstar nullglob
+          rm -rf placeholders/artifacts
+          projects=(placeholders/packages/**/*.csproj)
+          if [ ${#projects[@]} -eq 0 ]; then
+            echo "No placeholder projects found." >&2
+            exit 1
+          fi
+          for p in "${projects[@]}"; do
+            dotnet pack "$p" -c Release -o placeholders/artifacts
+          done
+          packages=(placeholders/artifacts/*.nupkg)
+          if [ ${#packages[@]} -ne ${#projects[@]} ]; then
+            echo "Expected ${#projects[@]} packages but found ${#packages[@]}." >&2
+            exit 1
+          fi
+
+      - name: List packages
+        run: ls -l placeholders/artifacts/*.nupkg
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: placeholder-packages
+          path: placeholders/artifacts/*.nupkg
+
+      - name: NuGet login (Trusted Publishing)
+        if: ${{ !inputs.dry_run }}
+        id: nuget-login
+        uses: NuGet/login@v1
+        with:
+          user: AnilP
+
+      - name: Push to NuGet
+        if: ${{ !inputs.dry_run }}
+        run: dotnet nuget push "placeholders/artifacts/*.nupkg" --api-key ${{ steps.nuget-login.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate
