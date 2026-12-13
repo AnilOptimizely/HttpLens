@@ -220,7 +220,7 @@ public async Task ApiKey_MissingKey_Returns401()
 | Symptom | Likely cause | Fix |
 |---|---|---|
 | Dashboard returns 404 / nothing captured | Not running in `Development`, `IsEnabled = false`, or `AllowedEnvironments` excludes the environment | Check `ASPNETCORE_ENVIRONMENT`; add it to `AllowedEnvironments` or set `AllowAllEnvironments = true` |
-| `InvalidOperationException` at startup mentioning `ApiKey` | Dashboard allowed outside Development without authentication | Set `ApiKey` or `AuthorizationPolicy` |
+| `InvalidOperationException` at startup mentioning `ApiKey` | Dashboard allowed outside Development without authentication | Set `ApiKey` or `AuthorizationPolicy` on `HttpLensOptions`, or on `LensOptions` when the dashboard is mapped by `MapLens()` |
 | API returns 401 | `ApiKey` configured but not sent in the header | Open the dashboard with `?key=<your-key>` once, or send `X-HttpLens-Key` |
 | Dashboard returns 403 | Client IP not in `AllowedIpRanges` | Add the client IP or CIDR range; localhost may appear as `::1` |
 | App crashes at startup with policy error | `AuthorizationPolicy` names an unregistered policy | Register it with `AddAuthorization(o => o.AddPolicy(...))` |

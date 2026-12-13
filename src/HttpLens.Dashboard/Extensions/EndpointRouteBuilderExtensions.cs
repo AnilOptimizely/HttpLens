@@ -25,7 +25,8 @@ public static class EndpointRouteBuilderExtensions
     /// </para>
     /// <para>
     /// Outside Development, <see cref="HttpLensOptions.ApiKey"/> or <see cref="HttpLensOptions.AuthorizationPolicy"/>
-    /// must be configured; otherwise an <see cref="InvalidOperationException"/> is thrown at startup. The rule is
+    /// must be configured (when mapped by <c>MapLens()</c>, the Lens <c>ApiKey</c> or <c>AuthorizationPolicy</c>
+    /// also counts); otherwise an <see cref="InvalidOperationException"/> is thrown at startup. The rule is
     /// re-checked on every API and hub request, so a configuration reload that removes the API key makes those
     /// endpoints return 404 instead of opening them.
     /// </para>
@@ -39,6 +40,17 @@ public static class EndpointRouteBuilderExtensions
     public static IEndpointRouteBuilder MapHttpLensDashboard(
         this IEndpointRouteBuilder endpoints,
         string? path = null)
+        => MapHttpLensDashboardCore(endpoints, path, externallyProtected: null);
+
+    /// <summary>
+    /// Maps the dashboard. <paramref name="externallyProtected"/>, when set, reports whether an outer gate
+    /// (for example the Lens host's API key or policy) authenticates requests; it is evaluated at startup and
+    /// on every API/hub request and counts as protection for the "auth required outside Development" rule.
+    /// </summary>
+    internal static IEndpointRouteBuilder MapHttpLensDashboardCore(
+        IEndpointRouteBuilder endpoints,
+        string? path,
+        Func<IServiceProvider, bool>? externallyProtected)
     {
         var optionsMonitor = endpoints.ServiceProvider.GetRequiredService<IOptionsMonitor<HttpLensOptions>>();
         var options = optionsMonitor.CurrentValue;
@@ -49,7 +61,8 @@ public static class EndpointRouteBuilderExtensions
 
         if (environment?.IsDevelopment() != true &&
             string.IsNullOrEmpty(options.ApiKey) &&
-            string.IsNullOrEmpty(options.AuthorizationPolicy))
+            string.IsNullOrEmpty(options.AuthorizationPolicy) &&
+            externallyProtected?.Invoke(endpoints.ServiceProvider) != true)
         {
             throw new InvalidOperationException(
                 $"HttpLens dashboard is enabled in the '{environment?.EnvironmentName ?? "(unknown)"}' environment " +
@@ -72,7 +85,7 @@ public static class EndpointRouteBuilderExtensions
         var apiGroup = endpoints.MapHttpLensApi(path, authorizationPolicy);
         apiGroup.AddEndpointFilter(async (ctx, next) =>
         {
-            var securityFailure = ValidateSecurity(ctx.HttpContext, allowQueryKey: false, policyProtected);
+            var securityFailure = ValidateSecurity(ctx.HttpContext, allowQueryKey: false, policyProtected, externallyProtected);
             if (securityFailure is not null)
                 return securityFailure;
 
@@ -84,7 +97,7 @@ public static class EndpointRouteBuilderExtensions
         if (endpoints.ServiceProvider.GetService<Microsoft.AspNetCore.SignalR.HubLifetimeManager<TrafficHub>>() is not null)
         {
             var hubEndpoint = endpoints.MapHub<TrafficHub>($"{path}/hub").ExcludeFromDescription();
-            ApplySecurityGate(hubEndpoint, allowQueryKey: true, policyProtected);
+            ApplySecurityGate(hubEndpoint, allowQueryKey: true, policyProtected, externallyProtected);
             if (!string.IsNullOrEmpty(authorizationPolicy))
                 hubEndpoint.RequireAuthorization(authorizationPolicy);
         }
@@ -140,7 +153,8 @@ public static class EndpointRouteBuilderExtensions
         return endpoints;
     }
 
-    private static IResult? ValidateSecurity(HttpContext context, bool allowQueryKey, bool policyProtected)
+    private static IResult? ValidateSecurity(
+        HttpContext context, bool allowQueryKey, bool policyProtected, Func<IServiceProvider, bool>? externallyProtected)
     {
         var monitor = context.RequestServices.GetRequiredService<IOptionsMonitor<HttpLensOptions>>();
         var opts = monitor.CurrentValue;
@@ -152,6 +166,7 @@ public static class EndpointRouteBuilderExtensions
         // leave the API and hub open outside Development. The policy is fixed when the endpoints are mapped.
         if (!policyProtected &&
             string.IsNullOrEmpty(opts.ApiKey) &&
+            externallyProtected?.Invoke(context.RequestServices) != true &&
             context.RequestServices.GetService<IHostEnvironment>()?.IsDevelopment() != true)
         {
             return Results.NotFound();
@@ -173,7 +188,8 @@ public static class EndpointRouteBuilderExtensions
                 statusCode: StatusCodes.Status401Unauthorized);
     }
 
-    private static void ApplySecurityGate(IEndpointConventionBuilder builder, bool allowQueryKey, bool policyProtected)
+    private static void ApplySecurityGate(
+        IEndpointConventionBuilder builder, bool allowQueryKey, bool policyProtected, Func<IServiceProvider, bool>? externallyProtected)
     {
         builder.Add(endpointBuilder =>
         {
@@ -183,7 +199,7 @@ public static class EndpointRouteBuilderExtensions
 
             endpointBuilder.RequestDelegate = async context =>
             {
-                var securityFailure = ValidateSecurity(context, allowQueryKey, policyProtected);
+                var securityFailure = ValidateSecurity(context, allowQueryKey, policyProtected, externallyProtected);
                 if (securityFailure is not null)
                 {
                     await securityFailure.ExecuteAsync(context);
